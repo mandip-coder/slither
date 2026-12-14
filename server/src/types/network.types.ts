@@ -1,92 +1,79 @@
-import { SerializedSnake, SerializedFood, LeaderboardEntry, WorldSize } from './game.types';
-
-// Client -> Server messages
+import type { Custom } from "../config/cosmetics";
+import type { LeaderboardEntry } from "./game.types";
 export interface InputCommand {
-  type: 'direction-change' | 'spawn' | 'boost';
-  direction?: number; // For direction-change
-  isBoosting?: boolean; // For boost
-  playerName?: string; // For spawn
-  skinId?: string; // For spawn
-  timestamp: number;
+  seq: number;
+  direction: number;
+  isBoosting: boolean;
 }
-
 export interface JoinRoomMessage {
   playerName: string;
-  roomId?: string;
+  skinId: string;
+  custom?: Custom;
+  roomId?: "main";
 }
-
-// Server -> Client messages
-export interface GameStateUpdate {
-  tick: number;
-  worldSize: WorldSize;
-  snakes: SerializedSnake[];
-  food: SerializedFood[];
-  leaderboard: LeaderboardEntry[];
-}
-
-export interface DeltaUpdate {
-  tick: number;
-  snakes?: {
-    added?: SerializedSnake[];
-    updated?: Partial<SerializedSnake & { id: string }>[];
-    removed?: string[];
-  };
-  food?: {
-    added?: SerializedFood[];
-    removed?: string[];
-  };
-  leaderboard?: LeaderboardEntry[];
-}
-
-export type StateChangeType =
-  | 'snake-moved'
-  | 'snake-grew'
-  | 'snake-died'
-  | 'snake-spawned'
-  | 'food-spawned'
-  | 'food-consumed'
-  | 'score-updated';
-
-export interface StateChange {
-  type: StateChangeType;
-  entityId: string;
-  data: any;
-}
-
-export interface PlayerJoinedMessage {
+export interface Spawn {
   playerId: string;
-  playerName: string;
   snakeId: string;
 }
-
-export interface PlayerLeftMessage {
-  playerId: string;
-  reason: 'disconnect' | 'death' | 'kick';
+export interface Result {
+  score: number;
+  kills: number;
+  length: number;
+  seconds: number;
+  killer: string | null;
 }
-
-export interface ErrorMessage {
-  code: string;
-  message: string;
+export type FoodData = [
+  id: string,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+];
+export type Motion = [
+  id: string,
+  x: number,
+  y: number,
+  direction: number,
+  length: number,
+  boost: number,
+  shield: number,
+  trailSize: number,
+  points: number[],
+];
+export type Identity = [
+  id: string,
+  name: string,
+  skin: number,
+  custom?: Custom,
+];
+export interface Snapshot {
+  tick: number;
+  base: number | null;
+  ack: number;
+  snakes: Motion[];
+  added: Identity[];
+  food: FoodData[];
+  removed: string[];
+  eliminated?: string[];
+  count: number;
+  score: number;
+  kills: number;
+  rank: number;
+  leaderboard?: LeaderboardEntry[];
+  tickMs?: number;
 }
-
-// Socket event names
-export const SOCKET_EVENTS = {
-  // Client -> Server
-  JOIN_ROOM: 'join-room',
-  INPUT: 'input',
-  PING: 'ping',
-
-  // Server -> Client
-  GAME_STATE: 'game-state',
-  DELTA_UPDATE: 'delta-update',
-  PLAYER_JOINED: 'player-joined',
-  PLAYER_LEFT: 'player-left',
-  PLAYER_SPAWNED: 'player-spawned',
-  PLAYER_DIED: 'player-died',
-  ERROR: 'error',
-  PONG: 'pong',
-
-  // Connection
-  CONNECTION: 'connection',
-  DISCONNECT: 'disconnect'
-} as const;
+export interface ToServer {
+  "join-room": (msg: JoinRoomMessage) => void;
+  input: (cmd: InputCommand) => void;
+  leave: () => void;
+  ping: () => void;
+  resync: () => void;
+}
+export interface ToClient {
+  "player-spawned": (spawn: Spawn) => void;
+  "player-died": (result: Result) => void;
+  "game-state": (snapshot: Snapshot) => void;
+  "delta-update": (snapshot: Snapshot) => void;
+  "join-error": (message: string) => void;
+  pong: () => void;
+}

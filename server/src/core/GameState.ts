@@ -1,14 +1,19 @@
-import { Snake } from '../entities/Snake';
-import { Food } from '../entities/Food';
-import { Player } from '../entities/Player';
-import { WorldSize } from '../types/game.types';
-import { GAME_CONFIG } from '../config/game.config';
+import { Snake } from "../entities/Snake";
+import { Food } from "../entities/Food";
+import { Player } from "../entities/Player";
+import { WorldSize } from "../types/game.types";
+import { GAME_CONFIG } from "../config/game.config";
 
 /**
  * Authoritative game state
  * Single source of truth for all game entities
  */
 export class GameState {
+  readonly eliminated = new Set<string>();
+  private serial = 0;
+  nextId() {
+    return (++this.serial).toString(36);
+  }
   public snakes: Map<string, Snake>;
   public food: Map<string, Food>;
   public players: Map<string, Player>;
@@ -22,7 +27,7 @@ export class GameState {
     this.players = new Map();
     this.worldSize = {
       width: GAME_CONFIG.WORLD_WIDTH,
-      height: GAME_CONFIG.WORLD_HEIGHT
+      height: GAME_CONFIG.WORLD_HEIGHT,
     };
     this.currentTick = 0;
     this.startTime = Date.now();
@@ -102,12 +107,8 @@ export class GameState {
    * Get snake by player ID
    */
   getSnakeByPlayerId(playerId: string): Snake | undefined {
-    for (const snake of this.snakes.values()) {
-      if (snake.playerId === playerId) {
-        return snake;
-      }
-    }
-    return undefined;
+    const id = this.players.get(playerId)?.snakeId;
+    return id ? this.snakes.get(id) : undefined;
   }
 
   /**
@@ -119,8 +120,9 @@ export class GameState {
       uptime: Date.now() - this.startTime,
       players: this.players.size,
       snakes: this.snakes.size,
-      aliveSnakes: Array.from(this.snakes.values()).filter(s => s.isAlive).length,
-      food: this.food.size
+      aliveSnakes: Array.from(this.snakes.values()).filter((s) => s.isAlive)
+        .length,
+      food: this.food.size,
     };
   }
 

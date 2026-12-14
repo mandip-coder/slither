@@ -1,289 +1,321 @@
-/**
- * Client-side interpolation system for smooth multiplayer movement
- * Handles packet loss, smooths remote players, prevents rubber-banding
- */
+import {
+  SKINS,
+  resolveLook,
+  type Appearance,
+} from "../../server/src/config/cosmetics";
+import { GAME_CONFIG as G } from "../../server/src/config/game.config";
+import { NETWORK_CONFIG as N } from "../../server/src/config/network.config";
+import {
+  advance,
+  perSegment,
+  wrapAngle,
+  type Pose,
+} from "../../server/src/utils/motion";
+import type {
+  InputCommand,
+  Snapshot,
+  FoodData,
+} from "../../server/src/types/network.types";
+import type { Point } from "../../server/src/types/game.types";
 
-interface Point {
-  x: number;
-  y: number;
-}
-
-interface SnakeSnapshot {
-  tick: number;
-  timestamp: number;
-  head: Point;
-  direction: number;
-  length: number;
-  path?: Point[]; // Add path
-  name?: string;
-}
-
-interface InterpolatedSnake {
+type Sample = Pose & { time: number; steps: number; size: number };
+type Command = InputCommand & { at: number };
+export interface Track {
   id: string;
-  snapshots: SnakeSnapshot[];
-  currentHead: Point;
-  currentDirection: number;
-  currentLength: number;
-  renderDelay: number; // ms behind server
-  path: Point[]; // Add path
-  name?: string;
+  name: string;
+  skin: number;
+  look: Appearance;
+  boostLevel: number;
+  trailAt: number;
+  previous?: Point;
+  trail: Point[];
+  history: Point[];
+  shield: boolean;
+  samples: Sample[];
+}
+export type Display = Pose & {
+  skip: number;
+  size: number;
+  extension?: Point[];
+};
+function copyPose(s: Sample): Display {
+  return {
+    head: { ...s.head },
+    direction: s.direction,
+    length: s.length,
+    isBoosting: s.isBoosting,
+    skip: 0,
+    size: s.size,
+  };
+}
+export function interpolate(track: Track, time: number): Display {
+  const samples = track.samples,
+    last = samples[samples.length - 1];
+  if (samples.length === 1 && time <= last.time) return copyPose(last);
+  if (time >= last.time) {
+    const result = copyPose(last);
+    const dt = Math.min(time - last.time, N.MAX_EXTRAPOLATION_MS) / 1000;
+    const d = G.SNAKE_SPEED * (last.isBoosting ? G.BOOST_MULTIPLIER : 1) * dt;
+    result.head.x += Math.cos(last.direction) * d;
+    result.head.y += Math.sin(last.direction) * d;
+    return result;
+  }
+  let i = samples.length - 1;
+  while (i > 0 && samples[i].time > time) i--;
+  const a = samples[i],
+    b = samples[i + 1];
+  const t = Math.max(0, (time - a.time) / (b.time - a.time));
+  // A boost edge can be inside a packet. Recover its tick from the number of distance steps.
+  const ticks = Math.round((b.time - a.time) / G.TICK_INTERVAL);
+  const boosted = Math.max(0, Math.min(ticks, b.steps - a.steps - ticks));
+  const elapsed = t * ticks;
+  const extra = a.isBoosting
+    ? Math.min(boosted, elapsed)
+    : Math.max(0, elapsed - (ticks - boosted));
+  const skip = Math.max(0, last.steps - a.steps - elapsed - extra);
+  const index = track.trail.length - 1 - skip;
+  const p = track.trail[Math.floor(index)] ?? a.head,
+    q = track.trail[Math.ceil(index)] ?? b.head;
+  const f = index - Math.floor(index);
+  return {
+    head: { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f },
+    direction: a.direction + wrapAngle(b.direction - a.direction) * t,
+    length: a.length + (b.length - a.length) * t,
+    isBoosting: a.isBoosting ? elapsed < boosted : elapsed >= ticks - boosted,
+    size: a.size + (b.size - a.size) * t,
+    skip: Math.min(track.trail.length - 1, skip),
+  };
 }
 
 export class InterpolationManager {
-  private snakes: Map<string, InterpolatedSnake> = new Map();
-  private readonly bufferSize = 5; // Keep last 5 snapshots (more safety for high freq)
-  private readonly renderDelay = 75; // reduced to 75ms (approx 4.5 frames at 60Hz) for low latency
-  private readonly maxSnapAge = 500; // Discard snapshots older than 500ms
-  private readonly snapThreshold = 100; // Tighter snap threshold for faster correction
-
-  /**
-   * Add a new snapshot from server
-   */
-  addSnapshot(snakeId: string, snapshot: SnakeSnapshot): void {
-    let snake = this.snakes.get(snakeId);
-
-    if (!snake) {
-      // New snake - initialize
-      snake = {
-        id: snakeId,
-        snapshots: [],
-        currentHead: { ...snapshot.head },
-        currentDirection: snapshot.direction,
-        currentLength: snapshot.length,
-        renderDelay: this.renderDelay,
-        path: snapshot.path ? [...snapshot.path] : [],
-        name: snapshot.name
-      };
-      this.snakes.set(snakeId, snake);
+  tracks = new Map<string, Track>();
+  food = new Map<string, FoodData>();
+  frame?: Snapshot;
+  received = 0;
+  jitter = 0;
+  clockOffset = 0;
+  correction = 0;
+  corrections = 0;
+  interval = 0;
+  private playedAt = 0;
+  private playback = 0;
+  private offset = { x: 0, y: 0, angle: 0 };
+  raw = { x: 0, y: 0 };
+  remoteTime(now: number) {
+    const target = now - this.clockOffset - this.delay;
+    const elapsed = now - this.playedAt;
+    if (!this.playedAt || elapsed > 250) this.playback = target;
+    else if (elapsed > 0) {
+      const drift = target - (this.playback + elapsed);
+      const limit = N.MAX_RATE_CHANGE;
+      this.playback +=
+        elapsed *
+        (1 + Math.max(-limit, Math.min(limit, drift * N.PLAYBACK_GAIN)));
     }
-
-    // Update static data if available
-    if (snapshot.name) {
-      snake.name = snapshot.name;
-    }
-
-    // Add snapshot to buffer
-    snake.snapshots.push(snapshot);
-
-    // Sort by timestamp (oldest first)
-    snake.snapshots.sort((a, b) => a.timestamp - b.timestamp);
-
-    // Limit buffer size
-    if (snake.snapshots.length > this.bufferSize + 2) {
-      snake.snapshots.shift();
-    }
-
-    // Clean old snapshots
-    this.cleanOldSnapshots(snake);
+    this.playedAt = now;
+    return this.playback;
   }
-
-  /**
-   * Update interpolated positions
-   */
-  update(currentTime: number): void {
-    for (const snake of this.snakes.values()) {
-      this.interpolateSnake(snake, currentTime);
-    }
+  private commands: Command[] = [];
+  private acknowledged?: Command;
+  direction = 0;
+  boost = false;
+  rtt = 0;
+  private replayRtt = 0;
+  constructor(readonly id: string) {}
+  get delay() {
+    return Math.min(N.MAX_DELAY_MS, N.INTERPOLATION_MS + 2 * this.jitter);
   }
-
-  /**
-   * Interpolate snake position
-   */
-  private interpolateSnake(snake: InterpolatedSnake, currentTime: number): void {
-    const renderTime = currentTime - snake.renderDelay;
-    const prevHead = { ...snake.currentHead };
-
-    // Find two snapshots to interpolate between
-    let before: SnakeSnapshot | null = null;
-    let after: SnakeSnapshot | null = null;
-
-    for (let i = 0; i < snake.snapshots.length - 1; i++) {
-      if (
-        snake.snapshots[i].timestamp <= renderTime &&
-        snake.snapshots[i + 1].timestamp >= renderTime
-      ) {
-        before = snake.snapshots[i];
-        after = snake.snapshots[i + 1];
-        break;
-      }
+  get local() {
+    return this.tracks.get(this.id);
+  }
+  remember(cmd: InputCommand, at: number) {
+    this.commands.push({ ...cmd, at });
+    if (this.commands.length > 32) this.commands.shift();
+  }
+  apply(frame: Snapshot, now: number) {
+    const prior = this.frame;
+    if (prior && frame.tick <= prior.tick) return "stale";
+    if (frame.base !== null && frame.base !== prior?.tick) return "gap";
+    const time = frame.tick * G.TICK_INTERVAL;
+    const before = this.local ? this.predict(now) : null;
+    // Adopt new probes only during reconciliation. A ping spike must not move
+    // the head in the middle of a frame or outrun the command history.
+    const targetRtt = Math.min(this.rtt, N.MAX_INPUT_LEAD_MS);
+    this.replayRtt = prior
+      ? this.replayRtt +
+        Math.max(
+          -N.RTT_SLEW_MS,
+          Math.min(N.RTT_SLEW_MS, targetRtt - this.replayRtt),
+        )
+      : targetRtt;
+    if (prior) {
+      this.interval = now - this.received;
+      const drift =
+        now - this.received - (frame.tick - prior.tick) * G.TICK_INTERVAL;
+      this.jitter += 0.12 * (Math.min(200, Math.abs(drift)) - this.jitter);
     }
-
-    // No valid snapshots - use latest or extrapolate
-    if (!before || !after) {
-      if (snake.snapshots.length > 0) {
-        const latest = snake.snapshots[snake.snapshots.length - 1];
-
-        // Check if we should snap
-        const dist = this.distance(snake.currentHead, latest.head);
-        if (dist > this.snapThreshold) {
-          // Snap to latest position
-          snake.currentHead = { ...latest.head };
-          snake.currentDirection = latest.direction;
-          snake.currentLength = latest.length;
-          // Reset path on snap
-          if (latest.path) snake.path = [...latest.path];
-        } else {
-          // Extrapolate (predict forward)
-          this.extrapolate(snake, latest, currentTime);
+    const error = now - time - this.clockOffset;
+    this.clockOffset +=
+      !prior || Math.abs(error) > 250
+        ? error
+        : Math.max(-1, Math.min(1, error * N.CLOCK_GAIN));
+    if (frame.base === null) {
+      this.tracks.clear();
+      this.food.clear();
+    }
+    for (const id of frame.removed) this.food.delete(id);
+    for (const f of frame.food) this.food.set(f[0], f);
+    for (const [id, name, skin, custom] of frame.added)
+      this.tracks.set(id, {
+        id,
+        name,
+        skin,
+        look: SKINS[skin]
+          ? resolveLook({ id: SKINS[skin].id, custom })
+          : SKINS[0].look,
+        boostLevel: 0,
+        trailAt: 0,
+        trail: [],
+        history: [],
+        samples: [],
+        shield: false,
+      });
+    for (const [
+      id,
+      x,
+      y,
+      angle,
+      len,
+      boost,
+      shield,
+      size,
+      coords,
+    ] of frame.snakes) {
+      const track = this.tracks.get(id);
+      if (!track) return "gap";
+      const { samples, trail } = track;
+      for (let i = 0; i < coords.length; i += 2) {
+        const x = coords[i] / 4,
+          y = coords[i + 1] / 4;
+        if (samples.length === 0 && i > 0) {
+          const last = trail[trail.length - 1],
+            span = Math.min(perSegment, size - trail.length);
+          for (let j = 1; j < span; j++)
+            trail.push({
+              x: last.x + ((x - last.x) * j) / span,
+              y: last.y + ((y - last.y) * j) / span,
+            });
         }
+        trail.push({ x, y });
       }
-    } else {
-      // Interpolate between snapshots
-      const t = (renderTime - before.timestamp) / (after.timestamp - before.timestamp);
-      const smoothT = this.smoothstep(t); // Smooth interpolation
-
-      // Interpolate position
-      snake.currentHead.x = this.lerp(before.head.x, after.head.x, smoothT);
-      snake.currentHead.y = this.lerp(before.head.y, after.head.y, smoothT);
-
-      // Interpolate direction (shortest path)
-      snake.currentDirection = this.lerpAngle(before.direction, after.direction, smoothT);
-
-      // Interpolate length (linear)
-      snake.currentLength = this.lerp(before.length, after.length, smoothT);
-    }
-
-    // UPDATE PATH HISTORY
-    // Only add point if moved enough
-    const moveDist = this.distance(prevHead, snake.currentHead);
-    if (moveDist > 2) { // Match server resolution (approx)
-      snake.path.push({ ...snake.currentHead });
-      this.maintainPathLength(snake);
-    }
-  }
-
-  /**
-   * Maintain path length based on snake length
-   */
-  private maintainPathLength(snake: InterpolatedSnake): void {
-    // Simple safety limit first
-    if (snake.path.length > 2000) {
-      snake.path.shift();
-    }
-
-    // Distance-based trimming (Smooth tail)
-    // Calculate total path length
-    let totalDist = 0;
-    const spacing = 5; // Default spacing
-    const maxPathLen = snake.currentLength * spacing;
-
-    // We iterate from HEAD (end) backwards
-    let trimIndex = 0;
-    for (let i = snake.path.length - 1; i > 0; i--) {
-      totalDist += this.distance(snake.path[i], snake.path[i - 1]);
-      if (totalDist > maxPathLen) {
-        trimIndex = i;
-        break;
+      // Retain old tail samples for delayed playback, even after the server trims.
+      if (trail.length > size) {
+        const removed = trail.length - size;
+        for (let j = Math.max(0, removed - N.HISTORY_MARGIN); j < removed; j++)
+          track.history.push(trail[j]);
+        trail.splice(0, removed);
+        if (track.history.length > N.HISTORY_MARGIN)
+          track.history.splice(0, track.history.length - N.HISTORY_MARGIN);
       }
+      track.shield = !!shield;
+      const steps =
+        (samples[samples.length - 1]?.steps ?? 0) + coords.length / 2;
+      samples.push({
+        head: { x: x / 4, y: y / 4 },
+        direction: angle / 10000,
+        length: len / 100,
+        isBoosting: !!boost,
+        time,
+        steps,
+        size,
+      });
+      if (samples.length > 8) samples.shift();
     }
-
-    if (trimIndex > 0) {
-      snake.path = snake.path.slice(trimIndex);
+    for (const [id, t] of this.tracks)
+      if (t.samples[t.samples.length - 1]?.time !== time)
+        this.tracks.delete(id);
+    this.frame = frame;
+    this.received = now;
+    while (this.commands.length && this.commands[0].seq <= frame.ack)
+      this.acknowledged = this.commands.shift();
+    if (this.local && !prior)
+      this.direction = wrapAngle(this.local.samples[0].direction);
+    if (this.local && before) {
+      this.offset = { x: 0, y: 0, angle: 0 };
+      const after = this.predict(now);
+      const x = before.head.x - after.head.x,
+        y = before.head.y - after.head.y;
+      this.correction = Math.hypot(x, y);
+      if (this.correction > 1) this.corrections++;
+      if (this.correction < N.RESET_ERROR)
+        this.offset = {
+          x,
+          y,
+          angle: wrapAngle(before.direction - after.direction),
+        };
     }
+    return "ok";
   }
-
-  /**
-   * Extrapolate position when no future snapshot available
-   */
-  private extrapolate(snake: InterpolatedSnake, latest: SnakeSnapshot, currentTime: number): void {
-    const timeSinceSnapshot = currentTime - latest.timestamp;
-
-    // Don't extrapolate too far (max 100ms)
-    if (timeSinceSnapshot > 100) {
-      return;
-    }
-
-    // Predict forward based on direction and speed
-    const speed = 150; // pixels per second (match server)
-    const distance = (speed * timeSinceSnapshot) / 1000;
-
-    snake.currentHead.x += Math.cos(latest.direction) * distance;
-    snake.currentHead.y += Math.sin(latest.direction) * distance;
-    snake.currentDirection = latest.direction;
-  }
-
-  /**
-   * Clean old snapshots
-   */
-  private cleanOldSnapshots(snake: InterpolatedSnake): void {
-    const now = Date.now();
-    snake.snapshots = snake.snapshots.filter(
-      s => now - s.timestamp < this.maxSnapAge
+  predict(now: number): Display {
+    const samples = this.local!.samples;
+    const latest = samples[samples.length - 1];
+    const pose = copyPose(latest);
+    // Replay unacknowledged steering from the estimated snapshot time.
+    const age = Math.max(0, now - this.received);
+    // Map a processed tick back to the sending client's input timeline.
+    // Keep the input replay window separate from the network stall allowance.
+    // Leave a small margin for commands that land on a tick boundary.
+    const lead = Math.max(
+      0,
+      this.replayRtt - G.TICK_INTERVAL * N.COMMAND_MARGIN_TICKS,
     );
-  }
-
-  /**
-   * Get interpolated snake data
-   */
-  getSnake(snakeId: string): InterpolatedSnake | undefined {
-    return this.snakes.get(snakeId);
-  }
-
-  /**
-   * Remove snake
-   */
-  removeSnake(snakeId: string): void {
-    this.snakes.delete(snakeId);
-  }
-
-  /**
-   * Linear interpolation
-   */
-  private lerp(a: number, b: number, t: number): number {
-    return a + (b - a) * t;
-  }
-
-  /**
-   * Angle interpolation (shortest path)
-   */
-  private lerpAngle(from: number, to: number, t: number): number {
-    let diff = to - from;
-
-    // Normalize to [-PI, PI]
-    while (diff > Math.PI) diff -= 2 * Math.PI;
-    while (diff < -Math.PI) diff += 2 * Math.PI;
-
-    return from + diff * t;
-  }
-
-  /**
-   * Smoothstep interpolation (ease in/out)
-   */
-  private smoothstep(t: number): number {
-    t = Math.max(0, Math.min(1, t));
-    return t * t * (3 - 2 * t);
-  }
-
-  /**
-   * Distance between two points
-   */
-  private distance(a: Point, b: Point): number {
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    return Math.sqrt(dx * dx + dy * dy);
-  }
-
-  /**
-   * Get statistics
-   */
-  getStats() {
-    return {
-      snakeCount: this.snakes.size,
-      avgBufferSize: this.getAverageBufferSize(),
-      renderDelay: this.renderDelay
-    };
-  }
-
-  /**
-   * Get average buffer size
-   */
-  private getAverageBufferSize(): number {
-    if (this.snakes.size === 0) return 0;
-
-    let total = 0;
-    for (const snake of this.snakes.values()) {
-      total += snake.snapshots.length;
+    const stamp = latest.time + this.clockOffset - lead;
+    const horizon = Math.min(
+      lead + N.MAX_PACKET_GAP_MS,
+      Math.max(0, now - stamp),
+    );
+    const extension: Point[] = [];
+    let cmd = this.acknowledged,
+      i = 0;
+    for (let ms = 0; ms < horizon - 0.0001; ms += G.TICK_INTERVAL) {
+      const slice = Math.min(G.TICK_INTERVAL, horizon - ms);
+      const at = stamp + ms + slice;
+      while (i < this.commands.length && this.commands[i].at <= at + 0.001)
+        cmd = this.commands[i++];
+      // Unsent pointer changes affect only the current partial step.
+      const live = at >= now - 0.001;
+      advance(
+        pose,
+        live ? this.direction : (cmd?.direction ?? latest.direction),
+        live ? this.boost : (cmd?.isBoosting ?? latest.isBoosting),
+        slice / G.TICK_INTERVAL,
+      );
+      extension.push({ ...pose.head });
     }
-    return total / this.snakes.size;
+    const decay = Math.exp(-age / N.RECOVERY_MS);
+    this.raw.x = pose.head.x;
+    this.raw.y = pose.head.y;
+    pose.head.x += this.offset.x * decay;
+    pose.head.y += this.offset.y * decay;
+    pose.direction = wrapAngle(pose.direction + this.offset.angle * decay);
+    const distance = Math.hypot(
+      pose.head.x - latest.head.x,
+      pose.head.y - latest.head.y,
+    );
+    if (extension.length > 1 && distance > 8) {
+      for (let k = 0; k < extension.length; k++) {
+        const weight = (decay * (k + 1)) / extension.length;
+        extension[k].x += this.offset.x * weight;
+        extension[k].y += this.offset.y * weight;
+      }
+      pose.extension = extension;
+    }
+    // Growth holds the physical tail until enough history has accrued.
+    const desired = (pose.length - 1) * perSegment + 1;
+    pose.size = Math.min(
+      desired,
+      latest.size + distance / (G.SNAKE_SPEED / G.TICK_RATE),
+    );
+    return pose;
   }
 }

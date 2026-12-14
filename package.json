@@ -3,28 +3,34 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "format": "prettier --write app server/src server.js tests",
     "dev": "npm run build:server && node server.js",
     "build": "npm run build:server && next build",
     "build:server": "cd server && tsc",
-    "start": "cross-env NODE_ENV=production node server.js",
-    "lint": "eslint"
+    "start": "node server.js --production",
+    "lint": "eslint",
+    "test": "npm run build:server && tsc -p tests/tsconfig.json && node --test tests/*.test.mjs",
+    "load": "node tests/load.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.1.1",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "socket.io": "^4.7.5",
-    "socket.io-client": "^4.7.5"
+    "@fontsource-variable/nunito": "5.3.1",
+    "@fontsource/lilita-one": "5.3.1",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "socket.io": "4.8.4",
+    "socket.io-client": "4.8.4"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "cross-env": "^10.1.0",
     "eslint": "^9",
-    "eslint-config-next": "16.1.1",
-    "tailwindcss": "^4",
+    "eslint-config-next": "^16.5.1",
+    "playwright-core": "^1.65.2",
+    "prettier": "^3.10.2",
     "typescript": "^5"
   }
 }

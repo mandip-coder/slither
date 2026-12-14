@@ -1,23 +1,24 @@
-import { GameState } from '../core/GameState';
-import { ISystem } from '../types/game.types';
-import { Food } from '../entities/Food';
-import { Snake } from '../entities/Snake';
-import { randomPosition, randomId, randomElement, randomFloat } from '../utils/random';
-import { GAME_CONFIG } from '../config/game.config';
-import { circlesIntersect, distance, distanceSquared } from '../utils/math';
-import { logger } from '../utils/logger';
-import { SpatialGrid } from './SpatialGrid';
+import { perSegment } from "../utils/motion";
+import { GameState } from "../core/GameState";
+import { ISystem } from "../types/game.types";
+import { Food } from "../entities/Food";
+import { randomPosition, randomElement, randomFloat } from "../utils/random";
+import { GAME_CONFIG } from "../config/game.config";
+import { distanceSquared } from "../utils/math";
+import { SpatialGrid } from "./SpatialGrid";
 
 /**
  * Food system - manages food spawning, cleanup, and death-to-food conversion
  */
 export class FoodSystem implements ISystem {
-  public name = 'FoodSystem';
+  public name = "FoodSystem";
   private targetFoodCount: number;
-  private deadSnakesProcessed: Set<string> = new Set();
   private spatialGrid: SpatialGrid;
 
-  constructor(spatialGrid: SpatialGrid, targetFoodCount: number = GAME_CONFIG.FOOD_COUNT) {
+  constructor(
+    spatialGrid: SpatialGrid,
+    targetFoodCount: number = GAME_CONFIG.FOOD_COUNT,
+  ) {
     this.targetFoodCount = targetFoodCount;
     this.spatialGrid = spatialGrid;
   }
@@ -29,9 +30,6 @@ export class FoodSystem implements ISystem {
     // Apply magnet effect (food pulled to snakes)
     this.applyMagnetEffect(gameState, deltaTime);
 
-    // Remove consumed food
-    this.removeConsumedFood(gameState);
-
     // Spawn new food if needed
     this.spawnFood(gameState);
   }
@@ -40,7 +38,7 @@ export class FoodSystem implements ISystem {
    * Apply magnet effect: Food moves towards nearby snake heads
    */
   private applyMagnetEffect(gameState: GameState, deltaTime: number): void {
-    const { snakes, food } = gameState;
+    const { snakes } = gameState;
     const magnetRadius = GAME_CONFIG.MAGNET_RADIUS;
     const magnetRadiusSq = magnetRadius * magnetRadius;
 
@@ -50,11 +48,9 @@ export class FoodSystem implements ISystem {
       const head = snake.head;
 
       // Query spatial grid for potential food items
-      const nearbyFood = this.spatialGrid.getFoodInRadius(head, magnetRadius, food);
+      const nearbyFood = this.spatialGrid.getFoodInRadius(head, magnetRadius);
 
       for (const foodItem of nearbyFood) {
-        if (foodItem.isConsumed) continue;
-
         const distSq = distanceSquared(head, foodItem.position);
 
         if (distSq < magnetRadiusSq) {
@@ -63,7 +59,7 @@ export class FoodSystem implements ISystem {
           // Food is inside magnet radius!
           // Exponential pull: stronger as it gets closer
           // Formula: (1 - dist/radius)^2
-          const factor = 1 - (dist / magnetRadius);
+          const factor = 1 - dist / magnetRadius;
           const pullStrength = factor * factor; // Quadratic ease-in for smoother start
 
           const maxSpeed = 600;
@@ -91,100 +87,49 @@ export class FoodSystem implements ISystem {
    * Convert dead snakes into food items
    * Each segment becomes a food item
    */
-  private processDeadSnakes(gameState: GameState): void {
-    const { snakes, food } = gameState;
-
-    for (const snake of snakes.values()) {
-      // Skip if already processed or still alive
-      if (snake.isAlive || this.deadSnakesProcessed.has(snake.id)) {
-        continue;
-      }
-
-      // Mark as processed
-      this.deadSnakesProcessed.add(snake.id);
-
-      // Get snake segments
-      const segments = snake.getSegments();
-
-      // Convert each segment to food (with some spacing to avoid clutter)
-      const foodPerSegment = Math.max(1, Math.floor(snake.length / 20)); // More food for longer snakes
-      const segmentStep = Math.max(1, Math.floor(segments.length / (segments.length * foodPerSegment)));
-
-      let foodSpawned = 0;
-      for (let i = 0; i < segments.length; i += segmentStep) {
-        const segment = segments[i];
-
-        // Create food at segment position
-        const foodId = randomId('food');
-
-        // Random visual properties for "loot" feel
-        const radius = randomFloat(GAME_CONFIG.FOOD_MIN_SIZE + 2, GAME_CONFIG.FOOD_MAX_SIZE + 4);
-        const color = randomElement([...GAME_CONFIG.FOOD_COLORS]);
-
-        // Death food is worth more (based on radius)
-        const foodValue = Math.max(1, Math.floor(radius * 0.5)); // Reduced value for slower growth
-
-        const newFood = new Food(
-          foodId,
-          { x: segment.x, y: segment.y },
-          foodValue,
-          radius,
-          color
+  private processDeadSnakes(state: GameState) {
+    for (const snake of state.snakes.values()) {
+      if (snake.isAlive) continue;
+      const player = state.players.get(snake.playerId);
+      if (player)
+        player.result = {
+          score: player.score,
+          kills: player.kills,
+          length: Math.floor(snake.length),
+          seconds: Math.floor(snake.ticks / GAME_CONFIG.TICK_RATE),
+          killer: snake.killer,
+        };
+      for (
+        let i = snake.trail.length - 1;
+        i >= 0 && state.food.size < GAME_CONFIG.FOOD_LIMIT;
+        i -= perSegment
+      ) {
+        const point = snake.trail[i];
+        if (
+          (point.x - GAME_CONFIG.MAP_RADIUS) ** 2 +
+            (point.y - GAME_CONFIG.MAP_RADIUS) ** 2 >
+          GAME_CONFIG.MAP_RADIUS ** 2
+        )
+          continue;
+        const radius = randomFloat(
+          GAME_CONFIG.FOOD_MIN_SIZE + 2,
+          GAME_CONFIG.FOOD_MAX_SIZE + 4,
         );
-
-        food.set(foodId, newFood);
-        this.spatialGrid.addFood(newFood);
-        foodSpawned++;
+        const drop = new Food(
+          state.nextId(),
+          point,
+          Math.floor(radius * 0.5),
+          radius,
+          randomElement(GAME_CONFIG.FOOD_COLORS),
+        );
+        state.addFood(drop);
+        this.spatialGrid.addFood(drop);
       }
-
-      logger.gameEvent('Snake converted to food', {
-        snakeId: snake.id,
-        foodSpawned,
-        snakeLength: snake.length
-      });
-    }
-
-    // Cleanup processed dead snakes (remove from game state)
-    this.cleanupDeadSnakes(gameState);
-  }
-
-  /**
-   * Remove dead snakes from game state after processing
-   */
-  private cleanupDeadSnakes(gameState: GameState): void {
-    const { snakes } = gameState;
-    const toRemove: string[] = [];
-
-    for (const [id, snake] of snakes.entries()) {
-      if (!snake.isAlive && this.deadSnakesProcessed.has(id)) {
-        toRemove.push(id);
-      }
-    }
-
-    // Remove dead snakes
-    for (const id of toRemove) {
-      snakes.delete(id);
-      this.deadSnakesProcessed.delete(id); // Clean up tracking
+      state.eliminated.add(snake.id);
+      state.removeSnake(snake.id);
     }
   }
 
-  /**
-   * Remove consumed food from the game
-   */
-  private removeConsumedFood(gameState: GameState): void {
-    const { food } = gameState;
-
-    for (const [id, foodItem] of food.entries()) {
-      if (foodItem.isConsumed) {
-        this.spatialGrid.removeFood(id);
-        food.delete(id);
-      }
-    }
-  }
-
-  /**
-   * Spawn new food to maintain target count
-   */
   private spawnFood(gameState: GameState): void {
     const { food } = gameState;
     const currentCount = food.size;
@@ -197,20 +142,16 @@ export class FoodSystem implements ISystem {
     for (let i = 0; i < toSpawn; i++) {
       const position = this.findSafeSpawnPosition(gameState);
       if (position) {
-        const foodId = randomId('food');
-        const radius = randomFloat(GAME_CONFIG.FOOD_MIN_SIZE, GAME_CONFIG.FOOD_MAX_SIZE);
-        const color = randomElement([...GAME_CONFIG.FOOD_COLORS]);
-
-        // Scale value with radius
-        const value = 1; // Basic food always 1 value for consistency
-
-        const newFood = new Food(
-          foodId,
-          position,
-          value,
-          radius,
-          color
+        const foodId = gameState.nextId();
+        const radius = randomFloat(
+          GAME_CONFIG.FOOD_MIN_SIZE,
+          GAME_CONFIG.FOOD_MAX_SIZE,
         );
+        const color = randomElement(GAME_CONFIG.FOOD_COLORS);
+
+        const value = GAME_CONFIG.FOOD_VALUE;
+
+        const newFood = new Food(foodId, position, value, radius, color);
 
         food.set(foodId, newFood);
         this.spatialGrid.addFood(newFood);
@@ -221,7 +162,10 @@ export class FoodSystem implements ISystem {
   /**
    * Find a safe position to spawn food (not on snakes)
    */
-  private findSafeSpawnPosition(gameState: GameState, maxAttempts: number = 10): { x: number; y: number } | null {
+  private findSafeSpawnPosition(
+    gameState: GameState,
+    maxAttempts: number = 10,
+  ): { x: number; y: number } | null {
     const { worldSize, snakes } = gameState;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -251,21 +195,5 @@ export class FoodSystem implements ISystem {
 
     // If we couldn't find a safe position, just return a random one
     return randomPosition(worldSize, 50);
-  }
-
-  /**
-   * Set target food count
-   */
-  setTargetFoodCount(count: number): void {
-    this.targetFoodCount = count;
-  }
-
-  /**
-   * Get statistics
-   */
-  getStats() {
-    return {
-      deadSnakesProcessed: this.deadSnakesProcessed.size
-    };
   }
 }

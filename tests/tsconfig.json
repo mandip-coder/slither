@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "outDir": "../build/tests",
+    "rootDir": "..",
+    "module": "commonjs",
+    "target": "ES2022",
+    "skipLibCheck": true,
+    "strict": true
+  },
+  "include": [
+    "../app/utils/InterpolationManager.ts",
+    "../app/utils/settings.ts",
+    "../app/utils/BodyPath.ts",
+    "../app/utils/Ribbon.ts",
+    "../app/utils/Camera.ts"
+  ]
+}

@@ -1,77 +1,73 @@
-export interface Particle {
+type Particle = {
   x: number;
   y: number;
   vx: number;
   vy: number;
   life: number;
-  maxLife: number;
   color: string;
   size: number;
-}
-
+  shape: string;
+};
 export class ParticleSystem {
-  private particles: Particle[] = [];
-
-  constructor() { }
-
-  public emit(x: number, y: number, color: string, count: number = 20) {
-    for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = Math.random() * 5 + 2;
-      this.particles.push({
+  private active: Particle[] = [];
+  private spare: Particle[] = [];
+  limit = 100;
+  emit(x: number, y: number, color: string, count: number, shape = "Spark") {
+    while (count-- > 0 && this.active.length < this.limit) {
+      const p = this.spare.pop() ?? {
         x,
         y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        life: 1.0,
-        maxLife: 1.0,
         color,
-        size: Math.random() * 5 + 2
-      });
+        size: 0,
+        shape,
+        life: 0,
+        vx: 0,
+        vy: 0,
+      };
+      const angle = Math.random() * Math.PI * 2,
+        speed = 50 + Math.random() * 200;
+      p.shape = shape;
+      p.x = x;
+      p.y = y;
+      p.color = color;
+      p.size = 1 + Math.random() * 3;
+      p.life = 1;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = Math.sin(angle) * speed;
+      this.active.push(p);
     }
   }
-
-  public emitExplosion(x: number, y: number, color: string, count: number = 50) {
-    for (let i = 0; i < count; i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = Math.random() * 8 + 2; // Faster explosion
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        life: 1.0,
-        maxLife: 1.0,
-        color,
-        size: Math.random() * 8 + 3
-      });
-    }
-  }
-
-  public update() {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.x += p.vx;
-      p.y += p.vy;
-      p.vx *= 0.95; // Drag
-      p.vy *= 0.95;
-      p.life -= 0.02; // Decay
-
+  draw(ctx: CanvasRenderingContext2D, dt: number) {
+    const drag = Math.exp(-4 * dt);
+    for (let i = this.active.length - 1; i >= 0; i--) {
+      const p = this.active[i];
+      p.life -= dt * 1.85;
       if (p.life <= 0) {
-        this.particles.splice(i, 1);
+        this.spare.push(p);
+        this.active[i] = this.active[this.active.length - 1];
+        this.active.pop();
+        continue;
       }
-    }
-  }
-
-  public render(ctx: CanvasRenderingContext2D) {
-    ctx.save();
-    for (const p of this.particles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= drag;
+      p.vy *= drag;
       ctx.globalAlpha = p.life;
       ctx.fillStyle = p.color;
+      if (p.shape === "Confetti" || p.shape === "Ribbon") {
+        ctx.fillRect(p.x, p.y, p.shape === "Ribbon" ? 7 : 3, 1.6);
+        continue;
+      }
+      if (p.shape === "Stars" || p.shape === "Nova") {
+        const w = p.size * p.life;
+        ctx.fillRect(p.x - w, p.y - 0.6, w * 2, 1.2);
+        ctx.fillRect(p.x - 0.6, p.y - w, 1.2, w * 2);
+        continue;
+      }
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 }

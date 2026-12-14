@@ -1,25 +1,22 @@
 export const NETWORK_CONFIG = {
-  // Update rates (Hz)
-  UPDATE_RATE: 60, // Send state updates 60 times per second
-
-  // Interest management
-  VIEWPORT_RADIUS: 1500, // Only send entities within this radius
-  VIEWPORT_BUFFER: 200, // Extra buffer to prevent pop-in
-
-  // Optimization
-  COMPRESSION_ENABLED: true,
-  DELTA_COMPRESSION: true, // Send only changes
-  BINARY_PROTOCOL: false, // Future: use binary instead of JSON
-
-  // Rate limiting
-  MAX_INPUT_RATE: 60, // Maximum inputs per second per player
-  INPUT_BUFFER_SIZE: 10, // Maximum queued inputs per player
-
-  // Connection
-  PING_INTERVAL: 5000, // Ping clients every 5 seconds
-  PING_TIMEOUT: 10000, // Disconnect after 10 seconds of no response
-
-  // Precision (for quantization)
-  POSITION_PRECISION: 1, // Round positions to nearest 1 pixel
-  ANGLE_PRECISION: 0.01 // Round angles to 0.01 radians
+  UPDATE_RATE: 20,
+  VIEWPORT_RADIUS: 1050,
+  INPUT_RATE: 30,
+  MAX_INPUT_RATE: 60,
+  PING_INTERVAL: 4000,
+  PING_TIMEOUT: 6000,
+  INTERPOLATION_MS: 65,
+  MAX_DELAY_MS: 155,
+  MAX_EXTRAPOLATION_MS: 75,
+  MAX_INPUT_LEAD_MS: 250,
+  RTT_SLEW_MS: 1,
+  COMMAND_MARGIN_TICKS: 0.25,
+  MAX_PACKET_GAP_MS: 110,
+  CLOCK_GAIN: 0.045,
+  PLAYBACK_GAIN: 0.002,
+  MAX_RATE_CHANGE: 0.08,
+  RESET_ERROR: 60,
+  RECOVERY_MS: 55,
+  HISTORY_MARGIN: 96,
+  MAX_ROOMS: 2,
 } as const;

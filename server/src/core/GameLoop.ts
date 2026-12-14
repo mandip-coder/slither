@@ -1,15 +1,15 @@
-import { GameState } from './GameState';
-import { PerformanceMonitor } from './PerformanceMonitor';
-import { ISystem } from '../types/game.types';
-import { PhysicsSystem } from '../systems/PhysicsSystem';
-import { CollisionSystem } from '../systems/CollisionSystem';
-import { FoodSystem } from '../systems/FoodSystem';
-import { ScoreSystem } from '../systems/ScoreSystem';
-import { SpatialGrid } from '../systems/SpatialGrid';
-import { InputHandler } from '../network/InputHandler';
-import { GAME_CONFIG } from '../config/game.config';
-import { PERFORMANCE_CONFIG } from '../config/performance.config';
-import { logger } from '../utils/logger';
+import { GameState } from "./GameState";
+import { PerformanceMonitor } from "./PerformanceMonitor";
+import { ISystem } from "../types/game.types";
+import { PhysicsSystem } from "../systems/PhysicsSystem";
+import { CollisionSystem } from "../systems/CollisionSystem";
+import { FoodSystem } from "../systems/FoodSystem";
+import { ScoreSystem } from "../systems/ScoreSystem";
+import { SpatialGrid } from "../systems/SpatialGrid";
+import { InputHandler } from "../network/InputHandler";
+import { GAME_CONFIG } from "../config/game.config";
+import { PERFORMANCE_CONFIG } from "../config/performance.config";
+import { logger } from "../utils/logger";
 
 /**
  * Main game loop - coordinates all systems at fixed tick rate
@@ -21,7 +21,6 @@ export class GameLoop {
   private inputHandler: InputHandler;
   private systems: ISystem[];
 
-  private tickRate: number;
   private tickInterval: number;
   private intervalId: NodeJS.Timeout | null = null;
   private isRunning: boolean = false;
@@ -39,7 +38,6 @@ export class GameLoop {
     this.spatialGrid = new SpatialGrid();
     this.inputHandler = new InputHandler();
 
-    this.tickRate = GAME_CONFIG.TICK_RATE;
     this.tickInterval = GAME_CONFIG.TICK_INTERVAL;
 
     // Initialize systems
@@ -52,12 +50,12 @@ export class GameLoop {
       this.physicsSystem,
       this.collisionSystem,
       this.foodSystem,
-      this.scoreSystem
+      this.scoreSystem,
     ];
 
-    logger.info('GameLoop initialized', {
-      tickRate: this.tickRate,
-      tickInterval: this.tickInterval + 'ms'
+    logger.info("GameLoop initialized", {
+      tickRate: GAME_CONFIG.TICK_RATE,
+      tickInterval: this.tickInterval + "ms",
     });
   }
 
@@ -66,18 +64,32 @@ export class GameLoop {
    */
   start(): void {
     if (this.isRunning) {
-      logger.warn('GameLoop already running');
+      logger.warn("GameLoop already running");
       return;
     }
 
     this.isRunning = true;
-    this.lastTickTime = Date.now();
+    this.lastTickTime = performance.now();
+    const pump = () => {
+      if (!this.isRunning) return;
+      const now = performance.now();
+      // Discard excessive debt after stalls instead of teleporting through obstacles.
+      this.lastTickTime = Math.max(
+        this.lastTickTime,
+        now - 5 * this.tickInterval,
+      );
+      while (now - this.lastTickTime >= this.tickInterval - 0.001) {
+        this.tick();
+        this.lastTickTime += this.tickInterval;
+      }
+      this.intervalId = setTimeout(
+        pump,
+        Math.max(1, this.tickInterval + this.lastTickTime - performance.now()),
+      );
+    };
+    pump();
 
-    this.intervalId = setInterval(() => {
-      this.tick();
-    }, this.tickInterval);
-
-    logger.info('GameLoop started');
+    logger.info("GameLoop started");
   }
 
   /**
@@ -85,38 +97,35 @@ export class GameLoop {
    */
   stop(): void {
     if (!this.isRunning) {
-      logger.warn('GameLoop not running');
+      logger.warn("GameLoop not running");
       return;
     }
 
     if (this.intervalId) {
-      clearInterval(this.intervalId);
+      clearTimeout(this.intervalId);
       this.intervalId = null;
     }
 
     this.isRunning = false;
-    logger.info('GameLoop stopped');
+    logger.info("GameLoop stopped");
   }
 
   /**
    * Main tick function - executes all systems
    */
-  private tick(): void {
+  tick(): void {
     const tickStartTime = performance.now();
     const systemTimes = new Map<string, number>();
 
-    // Calculate delta time
-    const now = Date.now();
-    const deltaTime = (now - this.lastTickTime) / 1000; // Convert to seconds
-    this.lastTickTime = now;
+    const deltaTime = 1 / GAME_CONFIG.TICK_RATE;
 
     try {
       // PHASE 0: Process player inputs (Budget: 2ms)
       const inputStart = performance.now();
       this.inputHandler.processAllInputs(this.gameState);
       const inputDuration = performance.now() - inputStart;
-      systemTimes.set('input', inputDuration);
-      this.performanceMonitor.recordSystemTime('input', inputDuration);
+      systemTimes.set("input", inputDuration);
+      this.performanceMonitor.recordSystemTime("input", inputDuration);
 
       // Execute all systems in order
       for (const system of this.systems) {
@@ -129,12 +138,14 @@ export class GameLoop {
         this.performanceMonitor.recordSystemTime(system.name, systemDuration);
 
         // Check system budget
-        const budget = (PERFORMANCE_CONFIG.SYSTEM_BUDGETS as any)[system.name.replace('System', '').toLowerCase()];
+        const budget = (
+          PERFORMANCE_CONFIG.SYSTEM_BUDGETS as Record<string, number>
+        )[system.name.replace("System", "").toLowerCase()];
         if (budget && systemDuration > budget) {
           logger.warn(`System exceeded budget`, {
             system: system.name,
-            time: systemDuration.toFixed(2) + 'ms',
-            budget: budget + 'ms'
+            time: systemDuration.toFixed(2) + "ms",
+            budget: budget + "ms",
           });
         }
       }
@@ -147,11 +158,10 @@ export class GameLoop {
       this.performanceMonitor.recordTick(
         this.gameState.currentTick,
         totalTickTime,
-        systemTimes
+        systemTimes,
       );
-
     } catch (error) {
-      logger.error('Error in game loop tick', error);
+      logger.error("Error in game loop tick", error);
     }
   }
 
@@ -167,13 +177,6 @@ export class GameLoop {
    */
   getPerformanceMonitor(): PerformanceMonitor {
     return this.performanceMonitor;
-  }
-
-  /**
-   * Get collision system (for accessing collision events)
-   */
-  getCollisionSystem(): CollisionSystem {
-    return this.collisionSystem;
   }
 
   /**

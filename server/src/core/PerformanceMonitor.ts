@@ -1,6 +1,6 @@
-import { TickMetric, PerformanceStats } from '../types/game.types';
-import { PERFORMANCE_CONFIG } from '../config/performance.config';
-import { logger } from '../utils/logger';
+import { TickMetric, PerformanceStats } from "../types/game.types";
+import { PERFORMANCE_CONFIG } from "../config/performance.config";
+import { logger } from "../utils/logger";
 
 /**
  * Performance monitor - tracks tick performance and detects issues
@@ -25,12 +25,16 @@ export class PerformanceMonitor {
   /**
    * Record a complete tick
    */
-  recordTick(tickNumber: number, totalTime: number, systemTimes: Map<string, number>): void {
+  recordTick(
+    tickNumber: number,
+    totalTime: number,
+    systemTimes: Map<string, number>,
+  ): void {
     const metric: TickMetric = {
       tickNumber,
       totalTime,
       systemTimes,
-      timestamp: Date.now()
+      timestamp: Date.now(),
     };
 
     this.tickMetrics.push(metric);
@@ -47,22 +51,31 @@ export class PerformanceMonitor {
 
       logger.warn(`Slow tick detected`, {
         tick: tickNumber,
-        time: totalTime.toFixed(2) + 'ms',
-        budget: PERFORMANCE_CONFIG.TICK_BUDGET_MS + 'ms'
+        time: totalTime.toFixed(2) + "ms",
+        budget: PERFORMANCE_CONFIG.TICK_BUDGET_MS + "ms",
       });
 
       // Check for critical performance issues
-      if (this.consecutiveSlowTicks >= PERFORMANCE_CONFIG.MAX_CONSECUTIVE_SLOW_TICKS) {
-        logger.error(`CRITICAL: ${this.consecutiveSlowTicks} consecutive slow ticks!`, {
-          averageTime: this.getAverageTickTime().toFixed(2) + 'ms'
-        });
+      if (
+        this.consecutiveSlowTicks >=
+        PERFORMANCE_CONFIG.MAX_CONSECUTIVE_SLOW_TICKS
+      ) {
+        logger.error(
+          `CRITICAL: ${this.consecutiveSlowTicks} consecutive slow ticks!`,
+          {
+            averageTime: this.getAverageTickTime().toFixed(2) + "ms",
+          },
+        );
       }
     } else {
       this.consecutiveSlowTicks = 0;
     }
 
     // Periodic performance logging
-    if (tickNumber - this.lastLogTick >= PERFORMANCE_CONFIG.PERFORMANCE_LOG_INTERVAL) {
+    if (
+      tickNumber - this.lastLogTick >=
+      PERFORMANCE_CONFIG.PERFORMANCE_LOG_INTERVAL
+    ) {
       this.logPerformanceStats(tickNumber);
       this.lastLogTick = tickNumber;
     }
@@ -87,18 +100,18 @@ export class PerformanceMonitor {
         minTickTime: 0,
         maxTickTime: 0,
         slowTickCount: 0,
-        totalTicks: 0
+        totalTicks: 0,
       };
     }
 
-    const times = this.tickMetrics.map(m => m.totalTime);
+    const times = this.tickMetrics.map((m) => m.totalTime);
 
     return {
       averageTickTime: this.getAverageTickTime(),
       minTickTime: Math.min(...times),
       maxTickTime: Math.max(...times),
       slowTickCount: this.slowTickCount,
-      totalTicks: this.tickMetrics.length
+      totalTicks: this.tickMetrics.length,
     };
   }
 
@@ -107,7 +120,7 @@ export class PerformanceMonitor {
    */
   getSlowTicks(): TickMetric[] {
     return this.tickMetrics.filter(
-      m => m.totalTime > PERFORMANCE_CONFIG.SLOW_TICK_THRESHOLD
+      (m) => m.totalTime > PERFORMANCE_CONFIG.SLOW_TICK_THRESHOLD,
     );
   }
 
@@ -117,23 +130,23 @@ export class PerformanceMonitor {
   private logPerformanceStats(tickNumber: number): void {
     const stats = this.getStats();
 
-    logger.info('Performance Stats', {
+    logger.info("Performance Stats", {
       tick: tickNumber,
-      avgTickTime: stats.averageTickTime.toFixed(2) + 'ms',
-      minTickTime: stats.minTickTime.toFixed(2) + 'ms',
-      maxTickTime: stats.maxTickTime.toFixed(2) + 'ms',
+      avgTickTime: stats.averageTickTime.toFixed(2) + "ms",
+      minTickTime: stats.minTickTime.toFixed(2) + "ms",
+      maxTickTime: stats.maxTickTime.toFixed(2) + "ms",
       slowTicks: stats.slowTickCount,
-      budget: PERFORMANCE_CONFIG.TICK_BUDGET_MS + 'ms'
+      budget: PERFORMANCE_CONFIG.TICK_BUDGET_MS + "ms",
     });
 
     // Log system breakdown
-    const systemAvgs: any = {};
+    const systemAvgs: Record<string, string> = {};
     for (const [system, times] of this.systemTimes.entries()) {
       const avg = times.reduce((a, b) => a + b, 0) / times.length;
-      systemAvgs[system] = avg.toFixed(2) + 'ms';
+      systemAvgs[system] = avg.toFixed(2) + "ms";
     }
 
-    logger.debug('System Breakdown', systemAvgs);
+    logger.debug("System Breakdown", systemAvgs);
 
     // Clear system times for next interval
     this.systemTimes.clear();
