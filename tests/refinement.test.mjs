@@ -22,6 +22,8 @@ import { Camera } from "../build/tests/app/utils/Camera.js";
 import { InterpolationManager } from "../build/tests/app/utils/InterpolationManager.js";
 import { visibleArc } from "../build/tests/app/utils/Ribbon.js";
 import { replay } from "./movement.mjs";
+import { NETWORK_CONFIG as N } from "../server/dist/config/network.config.js";
+
 
 test("irregular arrival and skipped sends stay inside straight-line p95 error budgets", () => {
   for (const hz of [30, 60, 120, 144])
@@ -260,6 +262,23 @@ test("matched input timing preserves high-latency turns and boost edges at 30 to
         );
       }
 });
+test("internet latency, jitter and stalls keep turns smooth", () => {
+  // Phones on a distant server: high ping, jitter, and packets held back by
+  // Wi-Fi power saving. A stall must not be mistaken for a clock change.
+  const nets = [
+    [270, { spread: 20 }],
+    [320, { spread: 35, stall: 160, stallEvery: 25 }],
+    [450, { spread: 50, stall: 220, stallEvery: 20 }],
+  ];
+  for (const [rtt, net] of nets)
+    for (const mode of ["straight", "turn"]) {
+      const m = replay(60, rtt, mode, 1, true, net);
+      assert.ok(
+        m.local < 0.6 && m.tail < 0.7 && m.camera < 0.6 && m.correction < 5,
+        JSON.stringify({ rtt, ...net, ...m }),
+      );
+    }
+});
 test("RTT changes cannot teleport the head and an interrupted connection stops extrapolating", () => {
   const state = new GameState(),
     room = new GameLoop(state),
@@ -276,5 +295,6 @@ test("RTT changes cannot teleport the head and an interrupted connection stops e
   world.rtt = 5;
   assert.deepEqual(world.predict(1010).head, initial.head);
   assert.deepEqual(world.predict(1500).head, world.predict(8000).head);
-  assert.ok(world.predict(8000).head.x - snake.head.x <= 108);
+  const window = 250 - (1000 / 60) * N.COMMAND_MARGIN_TICKS + N.MAX_PACKET_GAP_MS;
+  assert.ok(world.predict(8000).head.x - snake.head.x <= (window * 300) / 1000 + 2);
 });

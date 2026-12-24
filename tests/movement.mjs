@@ -20,6 +20,9 @@ export function replay(
   mode = "straight",
   variation = 1,
   coupled = process.argv.includes("--coupled"),
+  // Internet-style delivery: `spread` ms of jitter, and every `stallEvery`th
+  // packet held back `stall` ms (phone Wi-Fi power saving, TCP retransmits).
+  { spread, stall = 0, stallEvery = 0 } = {},
 ) {
   const state = new GameState(),
     room = new GameLoop(state);
@@ -98,9 +101,15 @@ export function replay(
     if (tick % 3 || (tick % 72 === 30 && variation)) continue;
     const offset =
       variation *
-      Math.min(9, rtt * 0.45) *
+      (spread ?? Math.min(9, rtt * 0.45)) *
       (Math.sin(tick * 2.3) + 0.32 * Math.sin(tick * 0.3));
-    queue.push({ at: t + rtt / 2 + offset, f: cursor.build(room, p, s) });
+    const late = stallEvery && (tick / 3) % stallEvery === 0 ? stall : 0;
+    // TCP delivers in order: a held packet also holds the ones behind it.
+    const at = Math.max(
+      t + rtt / 2 + offset + late,
+      queue[queue.length - 1]?.at ?? 0,
+    );
+    queue.push({ at, f: cursor.build(room, p, s) });
   }
   for (let n = 0; n < 12 * hz; n++) {
     const now = n * dt;
@@ -113,7 +122,11 @@ export function replay(
     sim.direction = target(now);
     sim.boost = boost(now);
     if (coupled) {
-      if (sent[command]?.at === now) sim.remember(sent[command++].cmd, now);
+      // Catch up on commands sent before the first snapshot created the track.
+      while (sent[command] && sent[command].at <= now + 0.001) {
+        sim.remember(sent[command].cmd, sent[command].at);
+        command++;
+      }
     } else if (now - lastSend >= step * 2 - 0.001) {
       sim.remember(
         { seq: ++seq, direction: sim.direction, isBoosting: sim.boost },

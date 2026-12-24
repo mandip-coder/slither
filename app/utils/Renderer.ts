@@ -55,8 +55,10 @@ function sprite(color: string) {
 }
 export class Renderer {
   private ctx: Context;
-  private quality = new AdaptiveQuality();
-  private level = levels[2];
+  private quality = new AdaptiveQuality(
+    matchMedia("(pointer: coarse)").matches,
+  );
+  private level = levels[this.quality.auto];
   private sprites = new Map<string, HTMLCanvasElement>();
   private grid: CanvasPattern;
   private zoom = 1;

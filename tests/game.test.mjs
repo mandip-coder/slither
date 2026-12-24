@@ -1,4 +1,5 @@
 import test from "node:test";
+import { NETWORK_CONFIG as N } from "../server/dist/config/network.config.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -182,11 +183,15 @@ test("body AOI, compact trails, moving food, stale rejection, bounded prediction
   assert.ok(
     Math.hypot(predicted.head.x - s.head.x, predicted.head.y - s.head.y) < 23,
   );
+  // A stalled connection extrapolates only through the replay window plus
+  // the allowed packet gap, at boost speed (300 units/s).
+  const window = 90 - (1000 / 60) * N.COMMAND_MARGIN_TICKS + N.MAX_PACKET_GAP_MS;
   assert.ok(
     Math.hypot(
       world.predict(2000).head.x - s.head.x,
       world.predict(2000).head.y - s.head.y,
-    ) <= 61,
+    ) <=
+      (window * 300) / 1000 + 2,
   );
   room.getInputHandler().handleInput("a", cmd);
   room.tick();
@@ -215,6 +220,14 @@ test("auto quality adapts to measured frame time without changing manual setting
   for (let i = 0; i < 100; i++) q.sample(33, "Auto");
   assert.equal(q.auto, 1);
   assert.equal(q.sample(10, "Ultra").dpr, 2.5);
+  // A smooth 60 Hz screen must not climb back to the level that was too slow.
+  for (let i = 0; i < 2000; i++) q.sample(16.7, "Auto");
+  assert.equal(q.auto, 1);
+  // Two smooth windows are needed to climb while below the ceiling.
+  const touch = new AdaptiveQuality(true);
+  assert.equal(touch.auto, 1);
+  for (let i = 0; i < 2000; i++) touch.sample(16.7, "Auto");
+  assert.equal(touch.auto, 2);
 });
 test("server allocates isolated rooms, enforces caps and stops empty loops", () => {
   const rooms = new RoomManager(1, 2);

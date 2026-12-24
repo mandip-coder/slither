@@ -1,6 +1,12 @@
 apply plugin: 'com.android.application'
 
 android {
+    // Name the APK after the game instead of app-debug.apk.
+    applicationVariants.all { variant ->
+        variant.outputs.all {
+            outputFileName = "coil-rush.apk"
+        }
+    }
     namespace = "com.coilrush.game"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {

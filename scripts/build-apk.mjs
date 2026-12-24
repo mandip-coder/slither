@@ -1,8 +1,8 @@
-// Builds android/app/build/outputs/apk/debug/app-debug.apk.
+// Builds the Android app as dist/coil-rush.apk.
 // Run `npm run build:mobile -- <server-url>` first.
 // Uses JAVA_HOME if set, else the newest JDK 21+ found in ~/.jdks.
 import { execSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -26,4 +26,10 @@ const gradle = resolve(
   process.platform === "win32" ? "gradlew.bat" : "gradlew",
 );
 execSync(`"${gradle}" assembleDebug`, { cwd: "android", stdio: "inherit", env });
-console.log("\nAPK: android/app/build/outputs/apk/debug/app-debug.apk");
+// Keep a copy where it is easy to find and share.
+mkdirSync("dist", { recursive: true });
+copyFileSync(
+  "android/app/build/outputs/apk/debug/coil-rush.apk",
+  "dist/coil-rush.apk",
+);
+console.log("\nAPK: dist/coil-rush.apk");

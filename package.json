@@ -12,6 +12,7 @@
     "lint": "eslint",
     "test": "npm run build:server && tsc -p tests/tsconfig.json && node --test tests/*.test.mjs",
     "load": "node tests/load.mjs",
+    "netsim": "npm run build:server && tsc -p tests/tsconfig.json && node tests/netsim.mjs",
     "test:browser": "node tests/browser.mjs",
     "typecheck": "tsc --noEmit",
     "build:mobile": "node scripts/build-mobile.mjs",

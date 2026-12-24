@@ -18,7 +18,7 @@ export const defaults: Settings = {
 };
 export const bodyDetail = {
   near: 5,
-  reduced: 7.5,
+  reduced: 5,
   maxCurvePoints: 260,
   crowdEnter: 7,
   crowdExit: 5,
@@ -31,9 +31,20 @@ export const levels = [
   { dpr: 2.5, particles: 200, glow: true, pulse: true },
 ];
 export class AdaptiveQuality {
-  auto = 2;
+  auto: number;
+  // Highest level Auto may pick. A level that once ran slow is never retried:
+  // a 60 Hz screen averages 16.7 ms when smooth, so climbing back and dropping
+  // again would stutter for seconds every few seconds.
+  private ceiling: number;
+  private good = 0;
   private elapsed = 0;
   private frames = 0;
+  // Touch devices start lower and skip Ultra, whose 2.5x canvas costs phones
+  // about three times the pixels of High.
+  constructor(touch = false) {
+    this.auto = touch ? 1 : 2;
+    this.ceiling = touch ? 2 : 3;
+  }
   sample(ms: number, quality: Quality) {
     if (ms > 0 && ms < 200) {
       this.elapsed += ms;
@@ -41,8 +52,15 @@ export class AdaptiveQuality {
     }
     if (this.elapsed > 3000) {
       const avg = this.elapsed / this.frames;
-      if (avg > 21 && this.auto > 0) this.auto--;
-      if (avg < 17.7 && this.auto < 3) this.auto++;
+      if (avg > 21 && this.auto > 0) {
+        this.ceiling = --this.auto;
+        this.good = 0;
+      } else if (avg < 17.7 && this.auto < this.ceiling) {
+        if (++this.good >= 2) {
+          this.auto++;
+          this.good = 0;
+        }
+      } else this.good = 0;
       this.elapsed = this.frames = 0;
     }
     return levels[

@@ -94,6 +94,7 @@ export class InterpolationManager {
   received = 0;
   jitter = 0;
   clockOffset = 0;
+  private delays: number[] = [];
   correction = 0;
   corrections = 0;
   interval = 0;
@@ -154,11 +155,26 @@ export class InterpolationManager {
         now - this.received - (frame.tick - prior.tick) * G.TICK_INTERVAL;
       this.jitter += 0.12 * (Math.min(200, Math.abs(drift)) - this.jitter);
     }
-    const error = now - time - this.clockOffset;
-    this.clockOffset +=
-      !prior || Math.abs(error) > 250
-        ? error
-        : Math.max(-1, Math.min(1, error * N.CLOCK_GAIN));
+    // Average one-way delay, which input replay pairs with the ping time.
+    // Late packets (stalls, retransmits) are network delay, not a clock change:
+    // following them misaligns input replay and the snake jerks on turns. So
+    // average the last two seconds without their latest quarter, and ease
+    // toward that so the replay window never jumps.
+    if (!prior) this.delays.length = 0;
+    this.delays.push(now - time);
+    if (this.delays.length > 2 * N.UPDATE_RATE) this.delays.shift();
+    const sorted = [...this.delays].sort((a, b) => a - b);
+    const kept = Math.ceil(sorted.length * 0.75);
+    let target = 0;
+    for (let i = 0; i < kept; i++) target += sorted[i] / kept;
+    this.clockOffset =
+      this.delays.length < 5
+        ? target
+        : this.clockOffset +
+          Math.max(
+            -N.CLOCK_SLEW_MS,
+            Math.min(N.CLOCK_SLEW_MS, target - this.clockOffset),
+          );
     if (frame.base === null) {
       this.tracks.clear();
       this.food.clear();

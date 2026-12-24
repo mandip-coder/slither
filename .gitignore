@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Server build output
 server/dist
+
+# Android APK copies
+/dist
