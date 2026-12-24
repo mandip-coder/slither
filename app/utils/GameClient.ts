@@ -109,11 +109,15 @@ export class GameClient {
       crypto.getRandomValues(new Uint8Array(32)),
       (v) => v.toString(16).padStart(2, "0"),
     ).join("");
-    const socket = (this.socket = io({
+    // The web build talks to the server that served the page; the Android app
+    // has no such server, so its build bakes in NEXT_PUBLIC_SERVER_URL.
+    const options = {
       transports: ["websocket"],
       auth: { session },
       autoConnect: false,
-    }));
+    };
+    const server = process.env.NEXT_PUBLIC_SERVER_URL;
+    const socket = (this.socket = server ? io(server, options) : io(options));
     socket.on("connect", () => {
       this.patch({ connected: true, error: "" });
       this.probe();

@@ -6,11 +6,21 @@ const { initializeGameServer } = require("./server/dist/index");
 const { NETWORK_CONFIG } = require("./server/dist/config/network.config");
 const { Bucket } = require("./server/dist/utils/validation");
 const dev = process.env.NODE_ENV !== "production";
-const hostname = process.env.HOST || "localhost";
+// --lan listens on every network interface so phones on the same Wi-Fi
+// (the Android app) can connect.
+const hostname =
+  process.env.HOST || (process.argv.includes("--lan") ? "0.0.0.0" : "localhost");
 const port = Number(process.env.PORT || 3000);
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 const attempts = new Map();
+// Origins allowed besides the site itself. The Android app (Capacitor) loads
+// its bundled page from http://localhost. Override with a comma-separated
+// APP_ORIGINS, or set it to an empty string to accept no app.
+const appOrigins = (process.env.APP_ORIGINS ?? "http://localhost")
+  .split(",")
+  .map((v) => v.trim())
+  .filter(Boolean);
 function allowRequest(req, done) {
   const ip = req.socket.remoteAddress;
   let allowed = false;
@@ -18,6 +28,7 @@ function allowRequest(req, done) {
     const origin = req.headers.origin;
     allowed =
       !origin ||
+      appOrigins.includes(origin) ||
       (process.env.PUBLIC_ORIGIN
         ? origin === process.env.PUBLIC_ORIGIN
         : new URL(origin).host === req.headers.host);

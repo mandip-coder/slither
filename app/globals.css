@@ -720,3 +720,107 @@ progress {
 .reduced .play:disabled:before {
   animation: none;
 }
+/* Phones held sideways (the Android app is locked to landscape): title on the
+   left, form on the right, so Play stays on screen without scrolling. */
+@media (orientation: landscape) and (max-height: 520px) {
+  nav {
+    position: fixed;
+    top: 0;
+    padding: max(10px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right)) 0
+      max(16px, env(safe-area-inset-left));
+    z-index: 1;
+  }
+  nav .tool {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+  .help {
+    padding: 0;
+  }
+  .help span {
+    display: none;
+  }
+  .center {
+    display: grid;
+    grid-template-columns: 1fr minmax(300px, 380px);
+    grid-template-rows: 1fr auto;
+    align-items: center;
+    column-gap: 28px;
+    width: min(820px, calc(100% - 128px));
+    padding: 10px 0;
+  }
+  h1 {
+    grid-area: 1 / 1;
+    justify-self: center;
+    font-size: clamp(48px, 15vh, 76px);
+    margin: 0;
+  }
+  .center .connection {
+    grid-area: 2 / 1;
+    justify-self: center;
+    margin: 0 0 6px;
+  }
+  .panel {
+    grid-area: 1 / 2 / 3 / 3;
+    padding: 14px 18px 18px;
+    border-radius: 20px;
+  }
+  .panel .field {
+    height: 44px;
+    margin: 6px 0 10px;
+  }
+  .field button {
+    width: 34px;
+    height: 34px;
+  }
+  .panel .outfit {
+    margin: 6px 0 14px;
+    padding: 2px 6px;
+  }
+  .panel .play {
+    height: 48px;
+    font-size: 24px;
+  }
+  .cancel {
+    margin-top: 10px;
+  }
+  .results {
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+  }
+  .results h2 {
+    font-size: 22px;
+  }
+  .results p {
+    margin: 0 0 6px;
+    font-size: 14px;
+  }
+  .results b {
+    font-size: 19px;
+  }
+  .results small {
+    font-size: 12px;
+  }
+  footer {
+    display: none;
+  }
+  dialog.panel {
+    width: min(560px, calc(100% - 28px));
+    max-height: calc(100% - 20px);
+    padding: 16px 22px 18px;
+  }
+  dialog h2 {
+    font-size: 24px;
+    margin-bottom: 10px;
+  }
+  .close {
+    top: 12px;
+    right: 16px;
+  }
+  .instructions p {
+    margin: 0 0 8px;
+    font-size: 14px;
+  }
+}

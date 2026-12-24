@@ -5,6 +5,7 @@
   "scripts": {
     "format": "prettier --write app server/src server.js tests",
     "dev": "npm run build:server && node server.js",
+    "dev:lan": "npm run build:server && node server.js --lan",
     "build": "npm run build:server && next build",
     "build:server": "cd server && tsc",
     "start": "node server.js --production",
@@ -12,9 +13,13 @@
     "test": "npm run build:server && tsc -p tests/tsconfig.json && node --test tests/*.test.mjs",
     "load": "node tests/load.mjs",
     "test:browser": "node tests/browser.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:mobile": "node scripts/build-mobile.mjs",
+    "apk": "node scripts/build-apk.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
     "@fontsource-variable/nunito": "5.3.1",
     "@fontsource/lilita-one": "5.3.1",
     "next": "16.5.1",
@@ -24,6 +29,7 @@
     "socket.io-client": "4.8.4"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
