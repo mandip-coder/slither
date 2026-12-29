@@ -9,7 +9,7 @@ export interface JoinRoomMessage {
   playerName: string;
   skinId: string;
   custom?: Custom;
-  roomId?: "main";
+  roomId?: string;
 }
 export interface Spawn {
   playerId: string;
@@ -29,6 +29,18 @@ export type FoodData = [
   radius: number,
   color: string,
 ];
+export type PowerupKind = 0 | 1 | 2; // 0: Magnet, 1: 2x Score, 2: Shield
+export type PowerupData = [
+  id: string,
+  x: number,
+  y: number,
+  kind: PowerupKind,
+];
+export interface KillFeedItem {
+  killer: string;
+  victim: string;
+  bounty?: boolean;
+}
 export type Motion = [
   id: string,
   x: number,
@@ -62,6 +74,10 @@ export interface Snapshot {
   rank: number;
   leaderboard?: LeaderboardEntry[];
   radar?: number[];
+  powerups?: PowerupData[];
+  activePowerup?: [kind: PowerupKind, seconds: number];
+  killFeed?: KillFeedItem[];
+  deathPings?: number[];
   tickMs?: number;
 }
 export interface ToServer {

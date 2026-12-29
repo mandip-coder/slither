@@ -92,6 +92,7 @@ export class Renderer {
   };
   pickup(t: Track, points: number, at: number, kill: boolean) {
     const head = t.trail.at(-1)!;
+    if (kill) this.shake = Math.max(this.shake, 8);
     this.award = {
       ...head,
       at,
@@ -284,6 +285,29 @@ export class Renderer {
         );
       else circle(c, x, y, size, color);
     }
+    for (const [, qx, qy, kind] of world.powerups) {
+      const px = qx / N.COORD_SCALE;
+      const py = qy / N.COORD_SCALE;
+      if (!this.inView(px, py)) continue;
+      const color = kind === 0 ? "#3bf0ff" : kind === 1 ? "#ffd84d" : "#6bff8b";
+      const label = kind === 0 ? "M" : kind === 1 ? "2x" : "S";
+      const pulse = 17 + (settings.motion ? Math.sin(now * 0.007) * 3 : 0);
+      c.save();
+      c.beginPath();
+      c.arc(px, py, pulse, 0, tau);
+      c.fillStyle = color + "2e";
+      c.fill();
+      c.lineWidth = 2.5;
+      c.strokeStyle = color;
+      c.stroke();
+      circle(c, px, py, 10, color);
+      c.fillStyle = "#0b1224";
+      c.font = '900 11px "Nunito Variable",sans-serif';
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText(label, px, py + 0.5);
+      c.restore();
+    }
     this.time = settings.motion ? now : 0;
     this.dt = dt;
     this.remoteJump = 0;
@@ -463,6 +487,17 @@ export class Renderer {
         circle(mc, pxX, pxY, 1.5, "rgba(218, 232, 250, 0.65)");
       }
     }
+    for (const ping of world.deathPings) {
+      const age = (now - ping.at) / 5000;
+      if (age < 0 || age >= 1) continue;
+      const pxX = c + ((ping.nx / 255) * 2 - 1) * (rad - 3);
+      const pxY = c + ((ping.ny / 255) * 2 - 1) * (rad - 3);
+      mc.strokeStyle = `rgba(255, 215, 72, ${(1 - age) * 0.85})`;
+      mc.lineWidth = 1.6;
+      mc.beginPath();
+      mc.arc(pxX, pxY, 3 + ((now * 0.012) % 9), 0, tau);
+      mc.stroke();
+    }
 
     // Local player live position + crisp directional chevron.
     let lx = (pose.head.x - G.MAP_RADIUS) / G.MAP_RADIUS;
@@ -508,6 +543,7 @@ export class Renderer {
   private time = 0;
   private dt = 0;
   private crowded = false;
+  private currentLeaderName = "";
   private snake(t: Track, pose: Display, local: boolean, debug: boolean) {
     const c = this.ctx;
     const { x, y } = pose.head;
@@ -555,7 +591,13 @@ export class Renderer {
     }
     const neck = body.points[Math.min(2, body.count - 1)];
     const gaze = wrapAngle(pose.direction - Math.atan2(y - neck.y, x - neck.x));
-    paintSnake(c, body.points, body.count, t.look, pose.direction, {
+    const isLeader =
+      !!this.currentLeaderName && t.name === this.currentLeaderName;
+    const look =
+      isLeader && t.look.accessory !== "Crown"
+        ? { ...t.look, accessory: "Crown" as const }
+        : t.look;
+    paintSnake(c, body.points, body.count, look, pose.direction, {
       time: this.time,
       boost: t.boostLevel,
       detail: this.level.glow,

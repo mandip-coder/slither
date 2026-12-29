@@ -112,6 +112,15 @@ export class AudioCue {
       this.tone(740, 1480, 0.25, 0.06);
     } else this.tone(660 + Math.random() * 75, 950, 0.1, 0.07);
   }
+  powerup() {
+    this.tone(440, 880, 0.16, 0.09);
+    this.tone(660, 1320, 0.22, 0.07);
+  }
+  streak(level: number) {
+    const base = 420 + Math.min(level, 5) * 70;
+    this.tone(base, base * 1.5, 0.2, 0.09);
+    this.tone(base * 1.25, base * 2, 0.28, 0.07);
+  }
   stopRound() {
     this.boost(false);
     this.inRound = false;

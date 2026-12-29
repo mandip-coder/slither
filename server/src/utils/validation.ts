@@ -3,8 +3,12 @@ import { SKINS, validCustom } from "../config/cosmetics";
 export function validJoin(msg: unknown): msg is JoinRoomMessage {
   if (!msg || typeof msg !== "object") return false;
   const m = msg as JoinRoomMessage;
+  const validRoom =
+    m.roomId === undefined ||
+    m.roomId === "main" ||
+    (typeof m.roomId === "string" && /^[A-Z0-9]{4,8}$/.test(m.roomId));
   return (
-    (!("roomId" in m) || m.roomId === "main") &&
+    validRoom &&
     typeof m.playerName === "string" &&
     /^[a-zA-Z0-9 _-]{1,20}$/.test(m.playerName) &&
     !!m.playerName.trim() &&

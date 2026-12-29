@@ -77,7 +77,7 @@ export default function GamePage() {
           view={view}
           settings={settings}
           configure={configure}
-          play={(name, skin) => game.current?.play(name, skin)}
+          play={(name, skin, roomId) => game.current?.play(name, skin, roomId)}
           retry={() => game.current?.retry()}
           cancel={() => game.current?.leave()}
         />
@@ -115,6 +115,31 @@ export default function GamePage() {
             aria-label="Arena radar minimap"
             ref={minimap}
           />
+          {view.streak && (
+            <div className="streak-banner" role="status">
+              {view.streak}
+            </div>
+          )}
+          {view.killFeed.length > 0 && (
+            <div className="kill-feed" aria-live="polite">
+              {view.killFeed.map((k, i) => (
+                <div key={i} className={k.bounty ? "bounty" : ""}>
+                  {k.bounty ? "👑 " : ""}
+                  <b>{k.killer}</b> eliminated <b>{k.victim}</b>
+                </div>
+              ))}
+            </div>
+          )}
+          {view.powerup && (
+            <div className={`powerup-pill p-${view.powerup.kind}`}>
+              {view.powerup.kind === 0
+                ? "Magnet"
+                : view.powerup.kind === 1
+                  ? "2x Score"
+                  : "Shield"}{" "}
+              · {view.powerup.seconds}s
+            </div>
+          )}
           <div className={view.boost ? "boost-status active" : "boost-status"}>
             {view.shield
               ? "Spawn shield"

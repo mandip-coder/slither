@@ -130,6 +130,34 @@ export class DeltaCompressor {
       }
       frame.radar = radar;
     }
+    if (state.powerups.size > 0) {
+      frame.powerups = Array.from(state.powerups.values()).map((p) => [
+        p.id,
+        quantize(p.x),
+        quantize(p.y),
+        p.kind,
+      ]);
+    }
+    if (local.magnetTicks > 0) {
+      frame.activePowerup = [0, Math.ceil(local.magnetTicks / 60)];
+    } else if (local.doubleTicks > 0) {
+      frame.activePowerup = [1, Math.ceil(local.doubleTicks / 60)];
+    } else if (local.bonusShieldTicks > 0) {
+      frame.activePowerup = [2, Math.ceil(local.bonusShieldTicks / 60)];
+    }
+    const prevTick = this.tick ?? -1;
+    const newKills = state.recentKills.filter((k) => k.tick > prevTick);
+    if (newKills.length > 0) {
+      frame.killFeed = newKills.map(({ killer, victim, bounty }) => ({
+        killer,
+        victim,
+        ...(bounty ? { bounty: true } : {}),
+      }));
+    }
+    const newPings = state.deathPings.filter((p) => p.tick > prevTick);
+    if (newPings.length > 0) {
+      frame.deathPings = newPings.flatMap((p) => [p.nx, p.ny]);
+    }
     if (process.env.NODE_ENV === "development")
       frame.tickMs = room.getPerformanceMonitor().getAverageTickTime();
     this.tick = frame.tick;

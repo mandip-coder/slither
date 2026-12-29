@@ -35,19 +35,36 @@ export class CollisionSystem {
         }
       }
     }
+    let leaderId: string | undefined;
+    let topScore = 0;
+    for (const p of state.players.values()) {
+      if (p.snakeId && p.score > topScore) {
+        topScore = p.score;
+        leaderId = p.id;
+      }
+    }
     for (const [snake, killer] of hits) {
       snake.die(killer.name);
+      const bounty = Boolean(leaderId && snake.playerId === leaderId && killer.playerId !== leaderId);
       const player = state.players.get(killer.playerId);
       if (player && !hits.has(killer)) {
         player.kills++;
-        player.addScore(G.POINTS_PER_KILL);
+        player.addScore(G.POINTS_PER_KILL + (bounty ? G.BOUNTY_BONUS : 0));
       }
+      state.recentKills.push({
+        killer: killer.name,
+        victim: snake.name,
+        bounty,
+        tick: state.currentTick,
+      });
+      if (state.recentKills.length > 12) state.recentKills.shift();
     }
     for (const snake of state.snakes.values()) {
       if (!snake.isAlive) continue;
       const headR = G.HEAD_RADIUS * snakeScale(snake.mass);
       const reach =
         headR + G.FOOD_MAX_SIZE + 4 + stride * G.BOOST_MULTIPLIER;
+      const mult = snake.doubleTicks > 0 ? 2 : 1;
       for (const item of this.grid.getFoodInRadius(snake.head, reach)) {
         if (
           distanceToSegmentSquared(item.position, snake.previous, snake.head) >
@@ -59,7 +76,18 @@ export class CollisionSystem {
         snake.grow(item.value);
         state.players
           .get(snake.playerId)
-          ?.addScore(item.value * G.POINTS_PER_FOOD);
+          ?.addScore(item.value * G.POINTS_PER_FOOD * mult);
+      }
+      if (state.powerups.size > 0) {
+        const pickSq = (headR + 18) ** 2;
+        for (const [pid, pu] of state.powerups) {
+          if (distanceToSegmentSquared(pu, snake.previous, snake.head) <= pickSq) {
+            state.powerups.delete(pid);
+            if (pu.kind === 0) snake.magnetTicks = G.POWERUP_DURATION_TICKS;
+            else if (pu.kind === 1) snake.doubleTicks = G.POWERUP_DURATION_TICKS;
+            else snake.bonusShieldTicks = Math.round(G.POWERUP_DURATION_TICKS * 0.5);
+          }
+        }
       }
     }
   }

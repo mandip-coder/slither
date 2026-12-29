@@ -878,3 +878,140 @@ progress {
     font-size: 14px;
   }
 }
+
+.streak-banner {
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff6a2b, #ffd24a);
+  color: #161822;
+  font: 22px var(--display);
+  letter-spacing: 0.04em;
+  box-shadow: 0 6px 24px #ff912466;
+  pointer-events: none;
+}
+.kill-feed {
+  top: 112px;
+  left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: none;
+  font-size: 11px;
+  color: #d6e2ff;
+}
+.kill-feed div {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #0a122cbb;
+  border: 1px solid #768cbd33;
+}
+.kill-feed .bounty {
+  border-color: #ffd24a88;
+  color: #ffe999;
+}
+.powerup-pill {
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: #0a122ce6;
+  border: 1px solid #3bf0ff;
+  color: #9bf6ff;
+  pointer-events: none;
+}
+.powerup-pill.p-1 {
+  border-color: #ffd84d;
+  color: #ffe88f;
+}
+.powerup-pill.p-2 {
+  border-color: #6bff8b;
+  color: #b7ffca;
+}
+.record-badge {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffd24a;
+  color: #151926;
+  font-size: 11px;
+  font-weight: 900;
+  vertical-align: middle;
+}
+.share-btn {
+  margin-top: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid #768cbd55;
+  background: #17234a;
+  color: #d9e6ff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.party-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.party-row input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid #768cbd44;
+  background: #0b132b;
+  color: #eef3ff;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+}
+.party-row button {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid #768cbd55;
+  background: #1a2752;
+  color: #d8e7ff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.missions-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #0b132ba6;
+  border: 1px solid #768cbd33;
+  font-size: 11px;
+}
+.missions-head {
+  display: flex;
+  justify-content: space-between;
+  color: #a9f46e;
+  font-weight: 800;
+  margin-bottom: 5px;
+}
+.missions-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: #b4c3e8;
+}
+.missions-list .done {
+  color: #ffd24a;
+  text-decoration: line-through;
+}
+@media (pointer: coarse), (max-width: 740px) {
+  .kill-feed {
+    display: none;
+  }
+  .powerup-pill {
+    bottom: 60px;
+    font-size: 11px;
+  }
+}

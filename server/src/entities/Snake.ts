@@ -13,6 +13,9 @@ export class Snake {
   isBoosting = false;
   wantsBoost = false;
   ticks = 0;
+  magnetTicks = 0;
+  doubleTicks = 0;
+  bonusShieldTicks = 0;
   killer: string | null = null;
   // Fixed distance samples, oldest first. The counter survives tail trimming.
   trail: Point[] = [];
@@ -38,11 +41,14 @@ export class Snake {
     }
   }
   get protected() {
-    return this.ticks < G.SHIELD_TICKS;
+    return this.ticks < G.SHIELD_TICKS || this.bonusShieldTicks > 0;
   }
   move() {
     if (!this.isAlive) return;
     this.ticks++;
+    if (this.magnetTicks > 0) this.magnetTicks--;
+    if (this.doubleTicks > 0) this.doubleTicks--;
+    if (this.bonusShieldTicks > 0) this.bonusShieldTicks--;
     this.previous.x = this.head.x;
     this.previous.y = this.head.y;
     advance(this, this.targetDirection, this.wantsBoost);

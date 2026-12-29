@@ -30,9 +30,25 @@ export class RoomManager {
       room.getGameState().players.size - (room.getBotSystem()?.count ?? 0)
     );
   }
-  assign() {
-    for (const [id, room] of this.rooms)
+  assign(partyCode?: string) {
+    if (partyCode && partyCode !== "main") {
+      const id = "party-" + partyCode;
+      const existing = this.rooms.get(id);
+      if (existing) {
+        return this.humanCount(existing) < this.capacity ? id : null;
+      }
+      if (this.rooms.size >= this.maxRooms + 10) return null;
+      const room = new GameLoop(new GameState(), this.botTarget);
+      room.onTick = () => this.onRoomTick?.(id, room);
+      this.rooms.set(id, room);
+      room.start();
+      logger.info("Party room started", { id });
+      return id;
+    }
+    for (const [id, room] of this.rooms) {
+      if (id.startsWith("party-")) continue;
       if (this.humanCount(room) < this.capacity) return id;
+    }
     if (this.rooms.size >= this.maxRooms) return null;
     const id = "arena-" + ++this.serial;
     const room = new GameLoop(new GameState(), this.botTarget);

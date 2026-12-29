@@ -2,7 +2,15 @@ import { Snake } from "../entities/Snake";
 import { Food } from "../entities/Food";
 import { Player } from "../entities/Player";
 import { WorldSize } from "../types/game.types";
+import type { PowerupKind } from "../types/network.types";
 import { GAME_CONFIG } from "../config/game.config";
+
+export interface PowerupItem {
+  id: string;
+  x: number;
+  y: number;
+  kind: PowerupKind;
+}
 
 /**
  * Authoritative game state
@@ -10,6 +18,14 @@ import { GAME_CONFIG } from "../config/game.config";
  */
 export class GameState {
   readonly eliminated = new Set<string>();
+  readonly powerups = new Map<string, PowerupItem>();
+  readonly recentKills: {
+    killer: string;
+    victim: string;
+    bounty?: boolean;
+    tick: number;
+  }[] = [];
+  readonly deathPings: { nx: number; ny: number; tick: number }[] = [];
   private serial = 0;
   nextId() {
     return (++this.serial).toString(36);

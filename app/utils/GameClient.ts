@@ -2,6 +2,8 @@ import type { Outfit } from "../../server/src/config/cosmetics";
 import { io, type Socket } from "socket.io-client";
 import type {
   JoinRoomMessage,
+  KillFeedItem,
+  PowerupKind,
   ToServer,
   ToClient,
   Snapshot,
@@ -32,6 +34,9 @@ export interface View {
   length: number;
   boost: boolean;
   shield: boolean;
+  powerup?: { kind: PowerupKind; seconds: number };
+  killFeed: KillFeedItem[];
+  streak?: string;
   playerId: string;
   debug: string;
 }
@@ -48,6 +53,7 @@ export const initial: View = {
   length: 0,
   boost: false,
   shield: false,
+  killFeed: [],
   playerId: "",
   debug: "",
 };
@@ -172,7 +178,8 @@ export class GameClient {
       this.ended = performance.now();
       this.renderer.explode(this.world);
       this.audio.death();
-      this.patch({ status: "dead", result });
+      navigator.vibrate?.(120);
+      this.patch({ status: "dead", result, streak: undefined, powerup: undefined });
       clearTimeout(this.timeout);
       this.timeout = window.setTimeout(() => {
         this.clear();
@@ -199,11 +206,24 @@ export class GameClient {
     this.settings = value;
     this.audio.configure(value);
   }
-  play(playerName: string, { id: skinId, custom }: Outfit) {
+  play(playerName: string, { id: skinId, custom }: Outfit, roomId?: string) {
     if (this.join) return;
     this.audio.unlock();
-    this.join = { playerName, skinId, custom };
-    this.patch({ status: "joining", error: "", board: [], result: undefined });
+    this.join = {
+      playerName,
+      skinId,
+      custom,
+      ...(roomId ? { roomId } : {}),
+    };
+    this.patch({
+      status: "joining",
+      error: "",
+      board: [],
+      killFeed: [],
+      streak: undefined,
+      powerup: undefined,
+      result: undefined,
+    });
     if (this.socket.connected) this.sendJoin();
     else this.socket.connect();
   }
@@ -244,7 +264,38 @@ export class GameClient {
     }
     if (frame.leaderboard)
       this.view = { ...this.view, board: frame.leaderboard };
+    if (frame.killFeed?.length) {
+      this.view = {
+        ...this.view,
+        killFeed: [...this.view.killFeed, ...frame.killFeed].slice(-3),
+      };
+    }
+    if (frame.activePowerup && !this.view.powerup) {
+      this.audio.powerup();
+      navigator.vibrate?.(35);
+    }
+    if (frame.kills > this.lastKills) {
+      this.lastKills = frame.kills;
+      if (frame.kills >= 2) {
+        const names = [
+          "",
+          "",
+          "DOUBLE KO!",
+          "TRIPLE KO!",
+          "RAMPAGE!",
+          "UNSTOPPABLE!",
+        ];
+        this.streakText = names[Math.min(frame.kills, 5)];
+        this.streakUntil = now + 2200;
+        this.audio.streak(frame.kills);
+        navigator.vibrate?.([35, 25, 55]);
+      } else {
+        navigator.vibrate?.(30);
+      }
+    }
     if (first) {
+      this.lastKills = 0;
+      this.streakText = undefined;
       clearTimeout(this.timeout);
       this.renderer.reset(now);
       this.controls.reset();
@@ -261,6 +312,9 @@ export class GameClient {
       this.renderer.pickup(world.local, frame.score - old.score, now, kill);
     }
   }
+  private lastKills = 0;
+  private streakText?: string;
+  private streakUntil = 0;
   private steer(world: InterpolationManager, now: number) {
     world.direction = this.controls.direction(
       this.renderer.screen,
@@ -312,8 +366,9 @@ export class GameClient {
     );
     if (this.debug) this.measure(world, now, ms);
     if (!dead && now - this.lastHud >= 100) {
-      const { score, kills, count, rank } = world.frame;
+      const { score, kills, count, rank, activePowerup } = world.frame;
       const p = world.local.samples.at(-1)!;
+      if (this.streakText && now > this.streakUntil) this.streakText = undefined;
       this.patch({
         score,
         kills,
@@ -322,6 +377,10 @@ export class GameClient {
         length: Math.floor(p.mass ?? p.length),
         boost: p.isBoosting,
         shield: world.local.shield,
+        powerup: activePowerup
+          ? { kind: activePowerup[0], seconds: activePowerup[1] }
+          : undefined,
+        streak: this.streakText,
       });
       this.lastHud = now;
     }

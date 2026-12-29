@@ -8,6 +8,7 @@ import {
   type Appearance,
   type Outfit,
 } from "../../server/src/config/cosmetics";
+import { skinRequirement, type PlayerStats } from "../utils/progression";
 import SnakePreview from "./SnakePreview";
 import Icon from "./Icon";
 const tabs = ["Skins", "Body", "Face", "Effects"] as const;
@@ -44,11 +45,13 @@ const pick = <T,>(list: readonly T[]) =>
 export default function Studio({
   equipped,
   motion,
+  stats,
   save,
   cancel,
 }: {
   equipped: Outfit;
   motion: boolean;
+  stats?: PlayerStats;
   save: (o: Outfit) => void;
   cancel: () => void;
 }) {
@@ -67,11 +70,15 @@ export default function Studio({
     return () => el.close();
   }, []);
   function select(next: string) {
+    if (stats && skinRequirement(next, stats)) return;
     setId(next);
     setDraft(skinById(next).look);
   }
   function shuffle() {
-    const theme = pick(SKINS);
+    const unlocked = stats
+      ? SKINS.filter((s) => !skinRequirement(s.id, stats))
+      : SKINS;
+    const theme = pick(unlocked.length ? unlocked : SKINS);
     setId(theme.id);
     setDraft({
       ...theme.look,
@@ -161,22 +168,34 @@ export default function Studio({
           </div>
           {tab === "Skins" ? (
             <div className="collection">
-              {SKINS.map((s) => (
-                <button
-                  key={s.id}
-                  aria-label={s.name}
-                  aria-pressed={s.id === id}
-                  onClick={() => select(s.id)}
-                >
-                  <SnakePreview look={s.look} mode="gallery" />
-                  <span>{s.name}</span>
-                  {equipped.id === s.id && !equipped.custom && (
-                    <b aria-label="Equipped">
-                      <Icon name="check" />
-                    </b>
-                  )}
-                </button>
-              ))}
+              {SKINS.map((s) => {
+                const req = stats ? skinRequirement(s.id, stats) : null;
+                return (
+                  <button
+                    key={s.id}
+                    aria-label={req ? `${s.name} (Locked: ${req})` : s.name}
+                    aria-pressed={s.id === id}
+                    disabled={!!req}
+                    title={req ? `Unlock: ${req}` : s.name}
+                    onClick={() => select(s.id)}
+                  >
+                    <SnakePreview look={s.look} mode="gallery" />
+                    <span>{s.name}</span>
+                    {req ? (
+                      <small style={{ fontSize: 10, color: "#ffd24a" }}>
+                        {req}
+                      </small>
+                    ) : (
+                      equipped.id === s.id &&
+                      !equipped.custom && (
+                        <b aria-label="Equipped">
+                          <Icon name="check" />
+                        </b>
+                      )
+                    )}
+                  </button>
+                );
+              })}
             </div>
           ) : (
             <div className="tuning" key={tab}>

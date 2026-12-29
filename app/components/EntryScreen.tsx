@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readProfile, storeProfile } from "../utils/profile";
+import {
+  readProgression,
+  recordRound,
+  skinRequirement,
+  type ProgressionState,
+} from "../utils/progression";
 import Studio from "./Studio";
 import SnakePreview from "./SnakePreview";
 import {
@@ -9,6 +15,7 @@ import {
   type Outfit,
 } from "../../server/src/config/cosmetics";
 import type { View } from "../utils/GameClient";
+import type { Result } from "../../server/src/types/network.types";
 import { qualities, type Settings } from "../utils/settings";
 import Icon from "./Icon";
 import LobbyArt from "./LobbyArt";
@@ -17,7 +24,7 @@ type Props = {
   view: View;
   settings: Settings;
   configure: (s: Settings) => void;
-  play: (name: string, skin: Outfit) => void;
+  play: (name: string, skin: Outfit, roomId?: string) => void;
   retry: () => void;
   cancel: () => void;
 };
@@ -40,6 +47,13 @@ function nickname() {
     Math.floor(Math.random() * 90 + 10)
   );
 }
+function makePartyCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 5; i++)
+    code += chars[Math.floor(Math.random() * chars.length)];
+  return code;
+}
 export default function EntryScreen({
   view,
   settings,
@@ -51,11 +65,23 @@ export default function EntryScreen({
   const [name, setName] = useState("");
   const [outfit, setOutfit] = useState<Outfit>({ id: SKINS[0].id });
   const [editing, setEditing] = useState(false);
+  const [prog, setProg] = useState<ProgressionState | null>(null);
+  const [newRecord, setNewRecord] = useState(false);
+  const [partyCode, setPartyCode] = useState("");
+  const [copied, setCopied] = useState(false);
+  const recordedResult = useRef<Result | undefined>(undefined);
   const look = useMemo(() => resolveLook(outfit), [outfit]);
   const skin = skinById(outfit.id);
   function cycle(dir: number) {
-    const index = SKINS.indexOf(skin);
-    save({ id: SKINS[(index + dir + SKINS.length) % SKINS.length].id });
+    let index = SKINS.indexOf(skin);
+    for (let step = 0; step < SKINS.length; step++) {
+      index = (index + dir + SKINS.length) % SKINS.length;
+      const candidate = SKINS[index];
+      if (!prog || !skinRequirement(candidate.id, prog.stats)) {
+        save({ id: candidate.id });
+        return;
+      }
+    }
   }
   const [help, setHelp] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -63,11 +89,26 @@ export default function EntryScreen({
     result = view.result;
   useEffect(() => {
     const saved = readProfile();
+    const initialProg = readProgression();
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = (params.get("room") ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
     queueMicrotask(() => {
       setName(saved.name);
       setOutfit(saved.outfit);
+      setProg(initialProg);
+      if (roomParam.length >= 4) setPartyCode(roomParam);
     });
   }, []);
+  useEffect(() => {
+    if (result && result !== recordedResult.current) {
+      recordedResult.current = result;
+      const { state, newRecord: rec } = recordRound(result);
+      queueMicrotask(() => {
+        setProg(state);
+        setNewRecord(rec);
+      });
+    }
+  }, [result]);
   function save(next: Outfit) {
     setOutfit(next);
     setEditing(false);
@@ -78,7 +119,25 @@ export default function EntryScreen({
     const player = name.trim() || nickname();
     setName(player);
     storeProfile(player, outfit);
-    play(player, outfit);
+    const cleanParty = partyCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    play(player, outfit, cleanParty.length >= 4 ? cleanParty : undefined);
+  }
+  function shareParty(code: string) {
+    const url = `${window.location.origin}/?room=${code}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
+  function shareScore() {
+    if (!result) return;
+    const text = `I scored ${result.score} PTS (${result.kills} KOs, ${result.length} mass) in Coil Rush! Beat me: ${window.location.origin}`;
+    if (navigator.share) {
+      navigator.share({ title: "Coil Rush", text }).catch(() => {});
+    } else {
+      navigator.clipboard?.writeText(text).catch(() => {});
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
   }
   return (
     <section className="lobby">
@@ -87,6 +146,7 @@ export default function EntryScreen({
         <Studio
           equipped={outfit}
           motion={settings.motion}
+          stats={prog?.stats}
           save={save}
           cancel={() => setEditing(false)}
         />
@@ -137,7 +197,10 @@ export default function EntryScreen({
         >
           {result && (
             <div role="status" className="results">
-              <h2>Round over</h2>
+              <h2>
+                Round over
+                {newRecord && <span className="record-badge">NEW BEST!</span>}
+              </h2>
               <p>
                 {result.killer
                   ? "Cut off by " + result.killer
@@ -156,6 +219,13 @@ export default function EntryScreen({
                   </b>
                 ))}
               </div>
+              <button
+                type="button"
+                className="share-btn"
+                onClick={shareScore}
+              >
+                {copied ? "Copied!" : "Share Score"}
+              </button>
             </div>
           )}
           <label htmlFor="player">Nickname</label>
@@ -250,6 +320,61 @@ export default function EntryScreen({
             <button type="button" className="cancel" onClick={cancel}>
               Cancel
             </button>
+          )}
+          <div className="party-row">
+            <input
+              type="text"
+              placeholder="Party code (optional)"
+              aria-label="Party code"
+              value={partyCode}
+              maxLength={8}
+              disabled={waiting}
+              onChange={(e) =>
+                setPartyCode(
+                  e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""),
+                )
+              }
+            />
+            {partyCode.length >= 4 ? (
+              <button
+                type="button"
+                onClick={() => shareParty(partyCode)}
+                disabled={waiting}
+              >
+                {copied ? "Copied" : "Copy Link"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={waiting}
+                onClick={() => {
+                  const code = makePartyCode();
+                  setPartyCode(code);
+                  shareParty(code);
+                }}
+              >
+                Create Party
+              </button>
+            )}
+          </div>
+          {prog && (
+            <div className="missions-box">
+              <div className="missions-head">
+                <span>Best: {prog.stats.bestScore}</span>
+                <span>KOs: {prog.stats.totalKills}</span>
+                <span>Streak: {prog.stats.streakDays}d</span>
+              </div>
+              <div className="missions-list">
+                {prog.missions.map((m) => (
+                  <span
+                    key={m.id}
+                    className={m.progress >= m.target ? "done" : ""}
+                  >
+                    {m.title} ({m.progress}/{m.target})
+                  </span>
+                ))}
+              </div>
+            </div>
           )}
         </form>
         <div

@@ -156,6 +156,9 @@ export class InterpolationManager {
   tracks = new Map<string, Track>();
   food = new Map<string, FoodData>();
   radar: number[] = [];
+  powerups: [string, number, number, 0 | 1 | 2][] = [];
+  leaderName = "";
+  deathPings: { nx: number; ny: number; at: number }[] = [];
   frame?: Snapshot;
   received = 0;
   jitter = 0;
@@ -330,6 +333,21 @@ export class InterpolationManager {
         this.tracks.delete(id);
     this.frame = frame;
     this.received = now;
+    this.powerups = frame.powerups ?? [];
+    if (frame.leaderboard) this.leaderName = frame.leaderboard[0]?.name ?? "";
+    if (frame.deathPings) {
+      for (let i = 0; i + 1 < frame.deathPings.length; i += 2) {
+        this.deathPings.push({
+          nx: frame.deathPings[i],
+          ny: frame.deathPings[i + 1],
+          at: now,
+        });
+      }
+      if (this.deathPings.length > 8) {
+        this.deathPings.splice(0, this.deathPings.length - 8);
+      }
+    }
+    this.deathPings = this.deathPings.filter((p) => now - p.at < 5000);
     while (this.commands.length && this.commands[0].seq <= frame.ack)
       this.acknowledged = this.commands.shift();
     if (this.local && !prior)

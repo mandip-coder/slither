@@ -35,6 +35,9 @@ export class FoodSystem implements ISystem {
 
     // Spawn new food if needed
     this.spawnFood(gameState);
+
+    // Spawn rare arena power-ups (magnet, 2x score, shield)
+    this.spawnPowerups(gameState);
   }
 
   private dropBoostFood(state: GameState): void {
@@ -82,7 +85,10 @@ export class FoodSystem implements ISystem {
       if (!snake.isAlive) continue;
 
       const head = snake.head;
-      const magnetRadius = baseMagnet * (0.7 + 0.3 * snakeScale(snake.mass));
+      const magnetRadius =
+        baseMagnet *
+        (0.7 + 0.3 * snakeScale(snake.mass)) *
+        (snake.magnetTicks > 0 ? 2.5 : 1);
       const magnetRadiusSq = magnetRadius * magnetRadius;
 
       // Query spatial grid for potential food items
@@ -166,9 +172,36 @@ export class FoodSystem implements ISystem {
         state.addFood(drop);
         this.spatialGrid.addFood(drop);
       }
+      if (snake.mass >= 120) {
+        const nx = Math.max(
+          0,
+          Math.min(255, Math.round((snake.head.x / state.worldSize.width) * 255)),
+        );
+        const ny = Math.max(
+          0,
+          Math.min(255, Math.round((snake.head.y / state.worldSize.height) * 255)),
+        );
+        state.deathPings.push({ nx, ny, tick: state.currentTick });
+        if (state.deathPings.length > 8) state.deathPings.shift();
+      }
       state.eliminated.add(snake.id);
       state.removeSnake(snake.id);
     }
+  }
+
+  private spawnPowerups(state: GameState): void {
+    while (state.recentKills.length > 0 && state.currentTick - state.recentKills[0].tick > 300) {
+      state.recentKills.shift();
+    }
+    while (state.deathPings.length > 0 && state.currentTick - state.deathPings[0].tick > 300) {
+      state.deathPings.shift();
+    }
+    if (state.powerups.size >= 3 || state.currentTick % 450 !== 150) return;
+    const pos = this.findSafeSpawnPosition(state);
+    if (!pos) return;
+    const id = "pu-" + state.nextId();
+    const kind = Math.floor(Math.random() * 3) as 0 | 1 | 2;
+    state.powerups.set(id, { id, x: pos.x, y: pos.y, kind });
   }
 
   private spawnFood(gameState: GameState): void {

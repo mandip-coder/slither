@@ -61,7 +61,7 @@ export class ConnectionManager {
         return socket.emit("join-error", "Wait a moment before joining again.");
       if (!validJoin(msg))
         return socket.emit("join-error", "Choose a valid name and skin.");
-      const roomId = this.rooms.assign();
+      const roomId = this.rooms.assign(msg.roomId);
       if (!roomId)
         return socket.emit(
           "join-error",
