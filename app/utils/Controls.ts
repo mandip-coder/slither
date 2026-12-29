@@ -3,6 +3,7 @@ export class Controls {
   private keys = new Set<string>();
   private boostSources = new Set<string>();
   private finger?: number;
+  private lastTap = 0;
   private origin = { x: 0, y: 0 };
   private pointer?: { x: number; y: number };
   get boost() {
@@ -17,6 +18,7 @@ export class Controls {
     this.boostSources.clear();
     this.pointer = undefined;
     this.finger = undefined;
+    this.lastTap = 0;
   }
   constructor(
     canvas: HTMLCanvasElement,
@@ -79,6 +81,9 @@ export class Controls {
         canvas.setPointerCapture(e.pointerId);
         if (e.pointerType === "mouse") this.setBoost("mouse", true);
         else if (this.finger === undefined) {
+          const now = performance.now();
+          if (now - this.lastTap < 320) this.setBoost("doubletap", true);
+          this.lastTap = now;
           this.finger = e.pointerId;
           this.origin = { x: e.clientX, y: e.clientY };
           this.pointer = undefined;
@@ -103,6 +108,7 @@ export class Controls {
     const release = (e: PointerEvent) => {
       if (e.pointerType === "mouse") this.setBoost("mouse", false);
       if (e.pointerId === this.finger) {
+        this.setBoost("doubletap", false);
         this.finger = undefined;
         this.pointer = undefined;
       }
@@ -119,7 +125,7 @@ export class Controls {
     if (!x && !y && this.pointer) {
       x = this.pointer.x - (this.finger === undefined ? screen.x : 0);
       y = this.pointer.y - (this.finger === undefined ? screen.y : 0);
-      if (Math.hypot(x, y) < 10) return fallback;
+      if (Math.hypot(x, y) < 12) return fallback;
     }
     return x || y ? Math.atan2(y, x) : fallback;
   }

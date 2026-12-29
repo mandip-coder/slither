@@ -9,6 +9,7 @@ import { DeltaCompressor } from "../server/dist/network/DeltaCompressor.js";
 import { GameLoop } from "../server/dist/core/GameLoop.js";
 import { GameState } from "../server/dist/core/GameState.js";
 import { Player } from "../server/dist/entities/Player.js";
+import { GAME_CONFIG as G } from "../server/dist/config/game.config.js";
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
@@ -144,14 +145,17 @@ export function replay(
     camera.update(a, 1440, 900, dt / 1000, true);
     const dx = (head, last) => Math.hypot(head.x - last.x, head.y - last.y);
     if (now > 1500) {
-      const expected = ((a.isBoosting ? 300 : 150) * dt) / 1000;
+      const expected =
+        (G.SNAKE_SPEED * (a.isBoosting ? G.BOOST_MULTIPLIER : 1) * dt) / 1000;
       tailError.push(Math.abs(dx(body.tail, priorEnd) - expected));
       cameraError.push(Math.abs(dx(camera, priorCam) - expected));
       spacing.push(body.spacingError());
       local.push(Math.abs(dx(a.head, old) - expected));
       remote.push(
         Math.abs(
-          dx(b.head, other) - ((b.isBoosting ? 2 : 1) * 150 * dt) / 1000,
+          dx(b.head, other) -
+            ((b.isBoosting ? G.BOOST_MULTIPLIER : 1) * G.SNAKE_SPEED * dt) /
+              1000,
         ),
       );
       tail.push(dx(tip, priorTail));

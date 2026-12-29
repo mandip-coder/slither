@@ -1,6 +1,7 @@
 import { logger } from "../utils/logger";
 import type { Server, Socket } from "socket.io";
 import type { ToServer, ToClient } from "../types/network.types";
+import type { GameLoop } from "../core/GameLoop";
 import type { RoomManager } from "../core/RoomManager";
 import { NETWORK_CONFIG as N } from "../config/network.config";
 import { DeltaCompressor } from "./DeltaCompressor";
@@ -40,36 +41,39 @@ export class StateBroadcaster {
   reset(id: string) {
     this.cursors.delete(id);
   }
+  broadcastRoom(roomId: string, room: GameLoop) {
+    const state = room.getGameState();
+    let hadSkipped = false;
+    for (const player of state.players.values()) {
+      const socket = this.io.sockets.sockets.get(player.socketId);
+      if (!socket) continue;
+      if (player.result) {
+        socket.emit("player-died", player.result);
+        this.reset(socket.id);
+        this.manager.release(roomId, player.id);
+        socket.data.roomId = socket.data.playerId = undefined;
+        continue;
+      }
+      if (!socket.conn.transport.writable) {
+        this.skipped++;
+        hadSkipped = true;
+        continue;
+      }
+      const local = state.getSnakeByPlayerId(player.id);
+      if (!local) continue;
+      let cursor = this.cursors.get(socket.id);
+      if (cursor?.lastTick === state.currentTick) continue;
+      if (!cursor)
+        this.cursors.set(socket.id, (cursor = new DeltaCompressor()));
+      const frame = cursor.build(room, player, local);
+      this.sent++;
+      socket.emit(frame.base === null ? "game-state" : "delta-update", frame);
+    }
+    if (!hadSkipped) state.eliminated.clear();
+  }
   broadcast() {
     for (const [roomId, room] of this.manager.rooms) {
-      const state = room.getGameState();
-      let hadSkipped = false;
-      for (const player of state.players.values()) {
-        const socket = this.io.sockets.sockets.get(player.socketId);
-        if (!socket) continue;
-        if (player.result) {
-          socket.emit("player-died", player.result);
-          this.reset(socket.id);
-          this.manager.release(roomId, player.id);
-          socket.data.roomId = socket.data.playerId = undefined;
-          continue;
-        }
-        if (!socket.conn.transport.writable) {
-          this.skipped++;
-          hadSkipped = true;
-          continue;
-        }
-        const local = state.getSnakeByPlayerId(player.id);
-        if (!local) continue;
-        let cursor = this.cursors.get(socket.id);
-        if (cursor?.lastTick === state.currentTick) continue;
-        if (!cursor)
-          this.cursors.set(socket.id, (cursor = new DeltaCompressor()));
-        const frame = cursor.build(room, player, local);
-        this.sent++;
-        socket.emit(frame.base === null ? "game-state" : "delta-update", frame);
-      }
-      if (!hadSkipped) state.eliminated.clear();
+      this.broadcastRoom(roomId, room);
     }
     const now = performance.now();
     if (now - this.lastReport >= 30000) {

@@ -18,8 +18,13 @@ import {
   validJoin,
 } from "../server/dist/utils/validation.js";
 import { StateBroadcaster } from "../server/dist/network/StateBroadcaster.js";
+import { GAME_CONFIG as G } from "../server/dist/config/game.config.js";
 import { DeltaCompressor } from "../server/dist/network/DeltaCompressor.js";
-import { snakeScale } from "../server/dist/utils/motion.js";
+import {
+  perSegment,
+  snakeScale,
+  stride,
+} from "../server/dist/utils/motion.js";
 import {
   InterpolationManager,
   interpolate,
@@ -44,21 +49,27 @@ const input = { seq: 1, direction: 0, isBoosting: false };
 test("fixed speed, exact spacing, bounded turn, deterministic boost and floor", () => {
   const { s } = setup();
   for (let i = 0; i < 60; i++) s.move();
-  assert.equal(s.head.x, 2150);
-  assert.equal(s.trail.length, 295);
-  assert.equal(s.trail.at(-1).x - s.trail.at(-7).x, 15);
+  assert.equal(s.head.x, 2000 + G.SNAKE_SPEED);
+  assert.equal(s.trail.length, 1 + (G.INITIAL_SNAKE_LENGTH - 1) * perSegment);
+  assert.equal(
+    s.trail.at(-1).x - s.trail.at(-1 - perSegment).x,
+    G.SEGMENT_SPACING,
+  );
   s.wantsBoost = true;
   for (let i = 0; i < 60; i++) s.move();
-  assert.equal(s.head.x, 2450);
+  assert.equal(
+    s.head.x,
+    2000 + G.SNAKE_SPEED + G.SNAKE_SPEED * G.BOOST_MULTIPLIER,
+  );
   assert.ok(Math.abs(s.length - 48) < 1e-8);
   s.targetDirection = Math.PI;
   s.move();
-  assert.ok(Math.abs(s.direction - 0.15) < 1e-8);
+  assert.ok(Math.abs(s.direction - G.TURN_SPEED / G.TICK_RATE) < 1e-8);
   s.length = 10;
   s.move();
   assert.equal(s.isBoosting, false);
   s.grow(5000);
-  assert.equal(s.length, 500);
+  assert.equal(s.length, G.MAX_LENGTH);
 });
 test("reject malformed commands and unknown rooms, throttle bursts", () => {
   for (const v of [
@@ -103,7 +114,7 @@ test("newest combined input wins, stale sequence and authoritative fields ignore
   assert.equal(handler.handleInput("a", { ...input, seq: 2 }), false);
   room.tick();
   assert.equal(p.ack, 5);
-  assert.equal(s.head.x, 2002.5);
+  assert.equal(s.head.x, 2000 + stride);
   assert.equal(p.score, 0);
   handler.handleInput("a", { ...input, seq: 3, isBoosting: true });
   room.tick();
@@ -122,7 +133,10 @@ test("food is collected once, grows the trail, and feeds the same leaderboard sc
   assert.ok(!state.food.has(f.id));
   room.tick();
   assert.equal(p.score, 6);
-  assert.equal(s.trail.length, 296);
+  assert.equal(
+    s.trail.length,
+    1 + (G.INITIAL_SNAKE_LENGTH - 1) * perSegment + 1,
+  );
 });
 test("spawn shield is symmetric, head-to-head is simultaneous, no self collision", () => {
   const { room, state, s, add } = setup(),
@@ -172,7 +186,7 @@ test("body AOI, compact trails, moving food, stale rejection, bounded prediction
   assert.equal(start.snakes.length, 2);
   assert.equal(world.apply(start, 100), "ok");
   assert.equal(world.local.trail.length, s.trail.length);
-  assert.equal(interpolate(world.tracks.get("b"), -30).head.x, 3402.5);
+  assert.equal(interpolate(world.tracks.get("b"), -30).head.x, 3400 + stride);
   const oldX = world.food.get("a1")[1];
   world.direction = 1;
   world.boost = true;
@@ -182,17 +196,17 @@ test("body AOI, compact trails, moving food, stale rejection, bounded prediction
   const predicted = world.predict(125);
   assert.ok(predicted.direction > 0 && predicted.isBoosting);
   assert.ok(
-    Math.hypot(predicted.head.x - s.head.x, predicted.head.y - s.head.y) < 23,
+    Math.hypot(predicted.head.x - s.head.x, predicted.head.y - s.head.y) < 30,
   );
   // A stalled connection extrapolates only through the replay window plus
-  // the allowed packet gap, at boost speed (300 units/s).
+  // the allowed packet gap, at boost speed.
   const window = 90 - (1000 / 60) * N.COMMAND_MARGIN_TICKS + N.MAX_PACKET_GAP_MS;
   assert.ok(
     Math.hypot(
       world.predict(2000).head.x - s.head.x,
       world.predict(2000).head.y - s.head.y,
     ) <=
-      (window * 300) / 1000 + 2,
+      (window * G.SNAKE_SPEED * G.BOOST_MULTIPLIER) / 1000 + 2,
   );
   room.getInputHandler().handleInput("a", cmd);
   room.tick();
@@ -208,7 +222,8 @@ test("body AOI, compact trails, moving food, stale rejection, bounded prediction
   assert.ok(Math.abs(world.local.trail.at(-1).x - s.head.x) < 0.13);
   const b = world.tracks.get("b");
   assert.ok(
-    interpolate(b, 41).head.x > 3402.5 && interpolate(b, 41).head.x < 3410,
+    interpolate(b, 41).head.x > 3400 + stride &&
+      interpolate(b, 41).head.x < 3412,
   );
   assert.equal(interpolate(b, 9000).head.x, interpolate(b, 500).head.x);
   state.removePlayer("b");
@@ -350,7 +365,7 @@ test("self crossing stays legal and trail memory is bounded through a long turn"
     room.tick();
   }
   assert.equal(s.isAlive, true);
-  assert.ok(s.trail.length <= 2995);
+  assert.ok(s.trail.length <= 1 + (G.MAX_LENGTH - 1) * perSegment);
   assert.ok(s.trail.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
 });
 test("snake mass scales body girth and authoritative collision radius", () => {

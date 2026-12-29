@@ -33,6 +33,7 @@ export class GameLoop {
   private foodSystem: FoodSystem;
   private scoreSystem: ScoreSystem;
   private botSystem?: BotSystem;
+  public onTick?: () => void;
 
   constructor(gameState: GameState, botTarget = 0) {
     this.gameState = gameState;
@@ -158,6 +159,7 @@ export class GameLoop {
 
       // Increment tick counter
       this.gameState.incrementTick();
+      this.onTick?.();
 
       // Record tick performance
       const totalTickTime = performance.now() - tickStartTime;

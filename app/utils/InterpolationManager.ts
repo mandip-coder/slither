@@ -163,7 +163,7 @@ export class InterpolationManager {
   }
   remember(cmd: InputCommand, at: number) {
     this.commands.push({ ...cmd, at });
-    if (this.commands.length > 48) this.commands.shift();
+    if (this.commands.length > 64) this.commands.shift();
   }
   apply(frame: Snapshot, now: number) {
     const prior = this.frame;
@@ -194,7 +194,9 @@ export class InterpolationManager {
       this.interval = now - this.received;
       const drift =
         now - this.received - (frame.tick - prior.tick) * G.TICK_INTERVAL;
-      this.jitter += 0.12 * (Math.min(200, Math.abs(drift)) - this.jitter);
+      const absDrift = Math.min(200, Math.abs(drift));
+      this.jitter +=
+        (absDrift > this.jitter ? 0.1 : 0.03) * (absDrift - this.jitter);
     }
     // Average one-way delay, which input replay pairs with the ping time.
     // Late packets (stalls, retransmits) are network delay, not a clock change:
@@ -208,14 +210,12 @@ export class InterpolationManager {
     const kept = Math.ceil(sorted.length * 0.75);
     let target = 0;
     for (let i = 0; i < kept; i++) target += sorted[i] / kept;
+    const slew = this.delays.length < 20 ? N.CLOCK_SLEW_MS * 3 : N.CLOCK_SLEW_MS;
     this.clockOffset =
       this.delays.length < 5
         ? target
         : this.clockOffset +
-          Math.max(
-            -N.CLOCK_SLEW_MS,
-            Math.min(N.CLOCK_SLEW_MS, target - this.clockOffset),
-          );
+          Math.max(-slew, Math.min(slew, target - this.clockOffset));
     if (frame.base === null) {
       this.tracks.clear();
       this.food.clear();
@@ -254,8 +254,8 @@ export class InterpolationManager {
       if (!track) return "gap";
       const { samples, trail } = track;
       for (let i = 0; i < coords.length; i += 2) {
-        const x = coords[i] / 4,
-          y = coords[i + 1] / 4;
+        const x = coords[i] / N.COORD_SCALE,
+          y = coords[i + 1] / N.COORD_SCALE;
         if (samples.length === 0 && i > 0) {
           const last = trail[trail.length - 1],
             span = Math.min(perSegment, size - trail.length);
@@ -280,7 +280,7 @@ export class InterpolationManager {
       const steps =
         (samples[samples.length - 1]?.steps ?? 0) + coords.length / 2;
       samples.push({
-        head: { x: x / 4, y: y / 4 },
+        head: { x: x / N.COORD_SCALE, y: y / N.COORD_SCALE },
         direction: angle / 10000,
         length: len / 100,
         mass: (mass ?? len) / 100,

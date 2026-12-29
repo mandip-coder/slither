@@ -22,7 +22,9 @@ import { Camera } from "../build/tests/app/utils/Camera.js";
 import { InterpolationManager } from "../build/tests/app/utils/InterpolationManager.js";
 import { visibleArc } from "../build/tests/app/utils/Ribbon.js";
 import { replay } from "./movement.mjs";
+import { GAME_CONFIG as G } from "../server/dist/config/game.config.js";
 import { NETWORK_CONFIG as N } from "../server/dist/config/network.config.js";
+import { perSegment } from "../server/dist/utils/motion.js";
 
 
 test("irregular arrival and skipped sends stay inside straight-line p95 error budgets", () => {
@@ -137,9 +139,11 @@ test("sharp turns, angle wrapping, boost and maximum growth preserve identical p
       prior = path.length;
     }
   }
-  assert.equal(b.trail.length, 2995);
+  assert.equal(b.trail.length, 1 + (G.MAX_LENGTH - 1) * perSegment);
   assert.deepEqual(a.trail, b.trail);
-  assert.ok(Math.abs(prior - 7485) < 0.01);
+  assert.ok(
+    Math.abs(prior - (G.MAX_LENGTH - 1) * G.SEGMENT_SPACING) < 0.01,
+  );
 });
 
 test("identity is sent on visibility entry only, restored on reentry and removed on elimination", () => {
@@ -296,5 +300,8 @@ test("RTT changes cannot teleport the head and an interrupted connection stops e
   assert.deepEqual(world.predict(1010).head, initial.head);
   assert.deepEqual(world.predict(1500).head, world.predict(8000).head);
   const window = 250 - (1000 / 60) * N.COMMAND_MARGIN_TICKS + N.MAX_PACKET_GAP_MS;
-  assert.ok(world.predict(8000).head.x - snake.head.x <= (window * 300) / 1000 + 2);
+  assert.ok(
+    world.predict(8000).head.x - snake.head.x <=
+      (window * G.SNAKE_SPEED * G.BOOST_MULTIPLIER) / 1000 + 2,
+  );
 });

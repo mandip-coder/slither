@@ -19,36 +19,30 @@ const SPRITE_HALF = SPRITE_SIZE / 2;
 const SPRITE_RAD = 24;
 const SPRITE_SCALE = SPRITE_HALF / SPRITE_RAD;
 
-const sphereCache = new Map<string, HTMLCanvasElement>();
+const discCache = new Map<string, HTMLCanvasElement>();
+const outlineCache = { sprite: null as HTMLCanvasElement | null };
 const haloCache = new Map<string, HTMLCanvasElement>();
 let shadowSprite: HTMLCanvasElement | null = null;
-const spectrumCache = new Map<string, string[]>();
+const paletteCache = new Map<string, string[]>();
 
-// Reusable zero-allocation geometry buffers for smooth curve generation.
-let sxA = new Float64Array(512);
-let syA = new Float64Array(512);
-let sxB = new Float64Array(1024);
-let syB = new Float64Array(1024);
-let segX = new Float64Array(1024);
-let segY = new Float64Array(1024);
-let segD = new Float64Array(1024);
+// Reusable zero-allocation geometry buffers for Catmull-Rom smoothing & sampling.
+let crX = new Float64Array(1024);
+let crY = new Float64Array(1024);
+let segX = new Float64Array(2048);
+let segY = new Float64Array(2048);
+let segD = new Float64Array(2048);
 
-function ensureSmoothBuffers(len: number) {
-  if (sxA.length < len) {
+function ensureCurveBuffers(len: number) {
+  if (crX.length < len) {
     const cap = Math.max(len * 2, 1024);
-    sxA = new Float64Array(cap);
-    syA = new Float64Array(cap);
-  }
-  if (sxB.length < len * 2 + 4) {
-    const cap = Math.max(len * 4, 2048);
-    sxB = new Float64Array(cap);
-    syB = new Float64Array(cap);
+    crX = new Float64Array(cap);
+    crY = new Float64Array(cap);
   }
 }
 
 function ensureSegBuffers(len: number) {
   if (segX.length < len) {
-    const cap = Math.max(len * 2, 1024);
+    const cap = Math.max(len * 2, 2048);
     segX = new Float64Array(cap);
     segY = new Float64Array(cap);
     segD = new Float64Array(cap);
@@ -68,46 +62,66 @@ function mixHex(a: string, b: string, t: number): string {
   const r = Math.round(ar + (br - ar) * t);
   const g = Math.round(ag + (bg - ag) * t);
   const bl = Math.round(ab + (bb - ab) * t);
-  return (
-    "#" +
-    ((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1)
-  );
+  return "#" + ((1 << 24) | (r << 16) | (g << 8) | bl).toString(16).slice(1);
 }
 
-function getSpectrumStops(look: Appearance): string[] {
-  const key =
-    look.pattern === "Spectrum"
-      ? `S:${look.primary}:${look.secondary}`
-      : `G:${look.primary}:${look.secondary}`;
-  const cached = spectrumCache.get(key);
+function getBandCycle(look: Appearance): string[] {
+  const key = `${look.pattern}:${look.primary}:${look.secondary}:${look.accent}`;
+  const cached = paletteCache.get(key);
   if (cached) return cached;
-  const anchors =
-    look.pattern === "Spectrum"
-      ? [
-          look.primary,
-          "#ff9c36",
-          "#ffeb59",
-          "#66f891",
-          "#47ceff",
-          "#8160fd",
-          look.secondary,
-        ]
-      : [look.primary, look.secondary, look.primary];
-  const steps = 16;
-  const out: string[] = [];
-  for (let i = 0; i < steps; i++) {
-    const pos = (i / steps) * (anchors.length - 1);
-    const idx = Math.floor(pos);
-    const frac = pos - idx;
-    out.push(
-      mixHex(
-        anchors[idx],
-        anchors[Math.min(anchors.length - 1, idx + 1)],
-        frac,
-      ),
-    );
+
+  let anchors: string[];
+  switch (look.pattern) {
+    case "Spectrum":
+      anchors = [
+        look.primary,
+        "#ff9c36",
+        "#ffeb59",
+        "#66f891",
+        "#47ceff",
+        "#8160fd",
+        look.secondary,
+        look.primary,
+      ];
+      break;
+    case "Gradient":
+      anchors = [look.primary, look.secondary, look.primary];
+      break;
+    case "Bands":
+      anchors = [
+        look.primary,
+        look.primary,
+        look.secondary,
+        look.accent,
+        look.secondary,
+        look.primary,
+      ];
+      break;
+    case "Circuit":
+      anchors = [
+        look.primary,
+        look.secondary,
+        look.accent,
+        look.secondary,
+        look.primary,
+      ];
+      break;
+    case "Spots":
+      anchors = [look.primary, look.primary, look.secondary, look.primary];
+      break;
+    default:
+      anchors = [look.primary];
   }
-  spectrumCache.set(key, out);
+
+  const out: string[] = [];
+  const sub = look.pattern === "Spectrum" || look.pattern === "Gradient" ? 4 : 3;
+  for (let i = 0; i < anchors.length - 1; i++) {
+    for (let s = 0; s < sub; s++) {
+      out.push(mixHex(anchors[i], anchors[i + 1], s / sub));
+    }
+  }
+  if (out.length === 0) out.push(look.primary);
+  paletteCache.set(key, out);
   return out;
 }
 
@@ -119,17 +133,30 @@ function getShadowSprite(): HTMLCanvasElement {
   const g = c.createRadialGradient(
     SPRITE_HALF,
     SPRITE_HALF,
-    SPRITE_RAD * 0.45,
+    SPRITE_RAD * 0.4,
     SPRITE_HALF,
     SPRITE_HALF,
     SPRITE_RAD * 1.4,
   );
-  g.addColorStop(0, "rgba(0,0,0,0.42)");
-  g.addColorStop(0.55, "rgba(0,0,0,0.18)");
+  g.addColorStop(0, "rgba(0,0,0,0.4)");
+  g.addColorStop(0.55, "rgba(0,0,0,0.16)");
   g.addColorStop(1, "rgba(0,0,0,0)");
   c.fillStyle = g;
   c.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
   shadowSprite = cv;
+  return cv;
+}
+
+function getOutlineSprite(): HTMLCanvasElement {
+  if (outlineCache.sprite) return outlineCache.sprite;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = SPRITE_SIZE;
+  const c = cv.getContext("2d")!;
+  c.beginPath();
+  c.arc(SPRITE_HALF, SPRITE_HALF, SPRITE_RAD, 0, tau);
+  c.fillStyle = "#070b11";
+  c.fill();
+  outlineCache.sprite = cv;
   return cv;
 }
 
@@ -142,13 +169,13 @@ function getHaloSprite(color: string): HTMLCanvasElement {
   const g = c.createRadialGradient(
     SPRITE_HALF,
     SPRITE_HALF,
-    SPRITE_RAD * 0.2,
+    SPRITE_RAD * 0.25,
     SPRITE_HALF,
     SPRITE_HALF,
     SPRITE_HALF,
   );
-  g.addColorStop(0, color + "dd");
-  g.addColorStop(0.45, color + "55");
+  g.addColorStop(0, color + "cc");
+  g.addColorStop(0.45, color + "52");
   g.addColorStop(1, color + "00");
   c.fillStyle = g;
   c.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
@@ -156,12 +183,16 @@ function getHaloSprite(color: string): HTMLCanvasElement {
   return cv;
 }
 
-function getSphereSprite(
+/**
+ * Seamless 3D vertically-shaded sphere sprite WITHOUT dark perimeter ring,
+ * so densely overlapping discs fuse into a silky smooth continuous slither tube.
+ */
+function getSeamlessDisc(
   color: string,
   material: Appearance["material"],
 ): HTMLCanvasElement {
   const key = color + "|" + material;
-  const cached = sphereCache.get(key);
+  const cached = discCache.get(key);
   if (cached) return cached;
   const cv = document.createElement("canvas");
   cv.width = cv.height = SPRITE_SIZE;
@@ -170,53 +201,37 @@ function getSphereSprite(
   const cy = SPRITE_HALF;
   const r = SPRITE_RAD;
 
-  // 3D sphere shading without hard inner ring lines (silky seamless slither skin).
-  const body = c.createRadialGradient(
-    cx - r * 0.22,
-    cy - r * 0.26,
-    r * 0.08,
-    cx,
-    cy,
-    r,
-  );
+  // Vertical 3D cylindrical volume gradient (top highlight, pure mid, soft belly).
+  // Edges stay smooth so adjacent circles have zero dark crescent seams.
+  const body = c.createLinearGradient(cx, cy - r, cx, cy + r);
   if (material === "Chrome") {
-    body.addColorStop(0, "#ffffff");
-    body.addColorStop(0.28, mixHex(color, "#ffffff", 0.52));
-    body.addColorStop(0.7, color);
-    body.addColorStop(0.94, mixHex(color, "#060c18", 0.34));
-    body.addColorStop(1, mixHex(color, "#03060c", 0.48));
+    body.addColorStop(0, mixHex(color, "#ffffff", 0.56));
+    body.addColorStop(0.35, mixHex(color, "#ffffff", 0.22));
+    body.addColorStop(0.65, color);
+    body.addColorStop(1, mixHex(color, "#081224", 0.26));
   } else if (material === "Neon") {
-    body.addColorStop(0, mixHex(color, "#ffffff", 0.55));
-    body.addColorStop(0.5, color);
-    body.addColorStop(0.88, mixHex(color, "#080d1a", 0.18));
-    body.addColorStop(1, mixHex(color, "#04070e", 0.34));
+    body.addColorStop(0, mixHex(color, "#ffffff", 0.42));
+    body.addColorStop(0.45, color);
+    body.addColorStop(1, mixHex(color, "#0a1022", 0.16));
   } else {
-    body.addColorStop(0, mixHex(color, "#ffffff", 0.32));
-    body.addColorStop(0.52, color);
-    body.addColorStop(0.88, mixHex(color, "#050912", 0.2));
-    body.addColorStop(1, mixHex(color, "#03060d", 0.38));
+    body.addColorStop(0, mixHex(color, "#ffffff", 0.24));
+    body.addColorStop(0.42, color);
+    body.addColorStop(1, mixHex(color, "#050912", 0.22));
   }
+
   c.beginPath();
   c.arc(cx, cy, r, 0, tau);
   c.fillStyle = body;
   c.fill();
 
-  // Subtle upper-left cylindrical sheen.
+  // Gentle glossy upper sheen.
   c.beginPath();
-  c.ellipse(
-    cx - r * 0.18,
-    cy - r * 0.34,
-    r * 0.44,
-    r * 0.2,
-    -0.25,
-    0,
-    tau,
-  );
+  c.ellipse(cx, cy - r * 0.44, r * 0.48, r * 0.18, 0, 0, tau);
   c.fillStyle =
-    material === "Chrome" ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.16)";
+    material === "Chrome" ? "rgba(255,255,255,0.42)" : "rgba(255,255,255,0.12)";
   c.fill();
 
-  sphereCache.set(key, cv);
+  discCache.set(key, cv);
   return cv;
 }
 
@@ -239,15 +254,22 @@ function polygon(c: C, color: string, ...vertices: number[]) {
 
 function head(c: C, a: Appearance, time: number, gaze: number) {
   const r = G.HEAD_RADIUS;
-  dot(c, 0, 0, r + 1.0, "#080c12");
   if (a.head === "Viper") {
     polygon(c, a.secondary, -8, -11, 4, -8, 9, 0, 4, 8, -8, 11, -6, 0);
   } else if (a.head === "Dragon") {
     for (const d of [-1, 1])
       polygon(c, a.accent, -2, 5 * d, -13, 12 * d, -8, 3 * d);
   }
-  dot(c, 0, 0, r, a.secondary);
-  dot(c, 0.8, -0.6, r - 0.8, a.primary);
+  // Seamless head blend (no black neck-cutting border; outer contour was drawn in Pass A).
+  const grad = c.createRadialGradient(-2, -3, 1, 0, 0, r);
+  grad.addColorStop(0, mixHex(a.primary, "#ffffff", 0.22));
+  grad.addColorStop(0.7, a.primary);
+  grad.addColorStop(1, mixHex(a.primary, "#050912", 0.18));
+  c.fillStyle = grad;
+  c.beginPath();
+  c.arc(0, 0, r, 0, tau);
+  c.fill();
+
   if (a.head === "Visor") {
     c.fillStyle = "#141b38";
     c.beginPath();
@@ -255,7 +277,7 @@ function head(c: C, a: Appearance, time: number, gaze: number) {
     c.fill();
   } else if (a.head === "Dragon" || a.head === "Viper") {
     polygon(c, a.accent, -9, 0, -5, -3, 1, 0, -5, 3);
-  } else dot(c, -3.5, -4.8, 2.5, "#ffffff66");
+  }
   if (a.accessory === "Crown") {
     polygon(
       c,
@@ -355,68 +377,42 @@ export function paintSnake(
   const radius = G.SEGMENT_RADIUS * scale;
   const first = points[0];
 
-  // Two Chaikin corner-cutting passes produce ultra-round C2 slither arcs
-  // with pinned head and tail endpoints and zero sharp kinks.
-  ensureSmoothBuffers(count);
+  // Arc-length-preserving 4-point Catmull-Rom midpoint subdivision:
+  // produces silky C1 round curves without shrinking corners or tail length!
+  const subCount = count * 2 - 1;
+  ensureCurveBuffers(subCount);
+  let out = 0;
   for (let i = 0; i < count; i++) {
-    sxA[i] = points[i].x;
-    syA[i] = points[i].y;
-  }
-  let curLen = count;
-  let srcX = sxA;
-  let srcY = syA;
-  let dstX = sxB;
-  let dstY = syB;
-
-  for (let pass = 0; pass < 2; pass++) {
-    ensureSmoothBuffers(curLen);
-    dstX = pass === 0 ? sxB : sxA;
-    dstY = pass === 0 ? syB : syA;
-    let out = 0;
-    dstX[out] = srcX[0];
-    dstY[out] = srcY[0];
+    const p1 = points[i];
+    crX[out] = p1.x;
+    crY[out] = p1.y;
     out++;
-    for (let i = 0; i < curLen - 1; i++) {
-      const ax = srcX[i];
-      const ay = srcY[i];
-      const bx = srcX[i + 1];
-      const by = srcY[i + 1];
-      if (i > 0) {
-        dstX[out] = ax * 0.75 + bx * 0.25;
-        dstY[out] = ay * 0.75 + by * 0.25;
-        out++;
-      }
-      if (i < curLen - 2) {
-        dstX[out] = ax * 0.25 + bx * 0.75;
-        dstY[out] = ay * 0.25 + by * 0.75;
-        out++;
-      }
+    if (i < count - 1) {
+      const p0 = points[Math.max(0, i - 1)];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(count - 1, i + 2)];
+      crX[out] = (-p0.x + 9 * p1.x + 9 * p2.x - p3.x) * 0.0625;
+      crY[out] = (-p0.y + 9 * p1.y + 9 * p2.y - p3.y) * 0.0625;
+      out++;
     }
-    dstX[out] = srcX[curLen - 1];
-    dstY[out] = srcY[curLen - 1];
-    out++;
-    curLen = out;
-    srcX = dstX;
-    srcY = dstY;
   }
 
-  // Resample along smoothed centerline into densely overlapping sphere centers.
-  const step = Math.max(2.2, radius * 0.42);
-  ensureSegBuffers(Math.ceil((curLen * 12) / step) + 64);
+  // Resample along Catmull-Rom centerline into tightly overlapping discs.
+  const step = Math.max(2.0, radius * 0.36);
+  ensureSegBuffers(Math.ceil((out * 6) / step) + 64);
   let segCount = 0;
   let totalArc = 0;
-  let nextSample = 0;
-  let x = srcX[0];
-  let y = srcY[0];
+  let nextSample = step;
+  let x = crX[0];
+  let y = crY[0];
   segX[segCount] = x;
   segY[segCount] = y;
   segD[segCount] = 0;
   segCount++;
-  nextSample = step;
 
-  for (let i = 1; i < curLen; i++) {
-    const nx = srcX[i];
-    const ny = srcY[i];
+  for (let i = 1; i < out; i++) {
+    const nx = crX[i];
+    const ny = crY[i];
     const dx = nx - x;
     const dy = ny - y;
     const d = Math.hypot(dx, dy);
@@ -435,7 +431,7 @@ export function paintSnake(
     y = ny;
     totalArc = segEnd;
   }
-  if (totalArc - segD[segCount - 1] > 0.25) {
+  if (totalArc - segD[segCount - 1] > 0.1) {
     if (segCount >= segX.length) ensureSegBuffers(segCount + 16);
     segX[segCount] = x;
     segY[segCount] = y;
@@ -443,17 +439,17 @@ export function paintSnake(
     segCount++;
   }
 
-  // Resolve cached sphere sprites for this skin look.
-  const primarySprite = getSphereSprite(look.primary, look.material);
-  const secondarySprite = getSphereSprite(look.secondary, look.material);
-  const accentSprite = getSphereSprite(look.accent, look.material);
-  const spectrumStops =
-    look.pattern === "Gradient" || look.pattern === "Spectrum"
-      ? getSpectrumStops(look).map((col) => getSphereSprite(col, look.material))
-      : null;
+  // Resolve cached seamless disc sprites for this skin.
+  const cycleSprites = getBandCycle(look).map((col) =>
+    getSeamlessDisc(col, look.material),
+  );
+  const primarySprite = getSeamlessDisc(look.primary, look.material);
+  const secondarySprite = getSeamlessDisc(look.secondary, look.material);
+  const accentSprite = getSeamlessDisc(look.accent, look.material);
 
-  const taperLen = radius * 3.0;
+  const taperLen = radius * 3.2;
   const shadow = detail ? getShadowSprite() : null;
+  const outline = getOutlineSprite();
   const halo =
     detail && (look.glow > 0 || boost > 0.04 || look.material === "Pulse")
       ? getHaloSprite(look.light)
@@ -461,41 +457,60 @@ export function paintSnake(
 
   c.save();
 
-  // Pass 1: Ground drop shadows and boost / glow aura behind body.
+  // Pass A1: Ground drop shadows.
   if (shadow) {
     const shOff = 4.2 * scale;
     for (let k = segCount - 1; k >= 0; k -= 2) {
       const distFromTail = totalArc - segD[k];
       const taper =
         distFromTail < taperLen
-          ? 0.45 + 0.55 * Math.sqrt(Math.max(0, distFromTail / taperLen))
+          ? 0.44 + 0.56 * Math.sqrt(Math.max(0, distFromTail / taperLen))
           : 1;
       const r = radius * taper * 1.45;
       c.drawImage(shadow, segX[k] - r, segY[k] + shOff - r, r * 2, r * 2);
     }
   }
 
+  // Pass A2: Outer glow / boost aura behind body.
   if (halo && (look.glow > 0 || boost > 0.04)) {
-    const baseAlpha = look.glow * 0.055 + boost * 0.28;
+    const baseAlpha = look.glow * 0.055 + boost * 0.3;
     const pulseWave = boost > 0.04 || look.material === "Pulse";
     for (let k = segCount - 1; k >= 0; k -= 2) {
       const distFromTail = totalArc - segD[k];
       const taper =
         distFromTail < taperLen
-          ? 0.45 + 0.55 * Math.sqrt(Math.max(0, distFromTail / taperLen))
+          ? 0.44 + 0.56 * Math.sqrt(Math.max(0, distFromTail / taperLen))
           : 1;
       const wave = pulseWave
         ? 0.72 + 0.28 * Math.sin(segD[k] * 0.08 - time * 0.011)
         : 1;
       c.globalAlpha = Math.min(0.85, baseAlpha * wave);
-      const hr = radius * taper * (1.75 + boost * 0.65);
+      const hr = radius * taper * (1.75 + boost * 0.68);
       c.drawImage(halo, segX[k] - hr, segY[k] - hr, hr * 2, hr * 2);
     }
     c.globalAlpha = 1;
   }
 
-  // Pass 2: Draw overlapping 3D shaded spheres from tail to head.
-  const bandLen = radius * 2.2;
+  // Pass A3: Outer dark silhouette contour behind the entire body & head
+  // (keeps outer edge crisp against dark hex grid with zero internal ring seams!).
+  const rimPad = 1.4;
+  for (let k = segCount - 1; k >= 0; k--) {
+    const distFromTail = totalArc - segD[k];
+    const taper =
+      distFromTail < taperLen
+        ? 0.44 + 0.56 * Math.sqrt(Math.max(0, distFromTail / taperLen))
+        : 1;
+    const or = (radius * taper + rimPad) * SPRITE_SCALE;
+    c.drawImage(outline, segX[k] - or, segY[k] - or, or * 2, or * 2);
+  }
+  const headRim = (G.HEAD_RADIUS * scale + rimPad) * SPRITE_SCALE;
+  c.drawImage(outline, first.x - headRim, first.y - headRim, headRim * 2, headRim * 2);
+
+  // Pass B: Seamless 3D body discs drawn tail-to-head.
+  const segSpan =
+    look.pattern === "Scales" || look.pattern === "Racer"
+      ? radius * 0.85
+      : radius * 1.4;
   for (let k = segCount - 1; k >= 0; k--) {
     const d = segD[k];
     const distFromTail = totalArc - d;
@@ -507,43 +522,24 @@ export function paintSnake(
     const drawR = r * SPRITE_SCALE;
 
     let sprite = primarySprite;
-    if (spectrumStops) {
-      const idx =
-        Math.floor(d / (radius * 1.45)) % spectrumStops.length;
-      sprite = spectrumStops[idx];
-    } else {
-      const band = Math.floor(d / bandLen);
-      switch (look.pattern) {
-        case "Bands":
-          if (band % 3 === 1) sprite = secondarySprite;
-          else if (band % 6 === 5) sprite = accentSprite;
-          break;
-        case "Circuit":
-          if (band % 4 === 0) sprite = accentSprite;
-          else if (band % 2 === 1) sprite = secondarySprite;
-          break;
-        case "Scales":
-          if (k % 3 === 1) sprite = secondarySprite;
-          else if (k % 6 === 2) sprite = accentSprite;
-          break;
-        case "Spots":
-          if (band % 3 === 1) sprite = secondarySprite;
-          else if (band % 6 === 4) sprite = accentSprite;
-          break;
-        case "Racer":
-          if (k % 2 === 1) sprite = secondarySprite;
-          break;
-      }
+    if (look.pattern === "Scales") {
+      const m = Math.floor(d / segSpan) % 3;
+      sprite = m === 0 ? primarySprite : m === 1 ? secondarySprite : accentSprite;
+    } else if (look.pattern === "Racer") {
+      sprite = Math.floor(d / segSpan) % 2 === 0 ? primarySprite : secondarySprite;
+    } else if (cycleSprites.length > 1) {
+      const idx = Math.floor(d / segSpan) % cycleSprites.length;
+      sprite = cycleSprites[idx];
     }
 
     c.drawImage(sprite, segX[k] - drawR, segY[k] - drawR, drawR * 2, drawR * 2);
 
-    // Classic slither.io boost energy ripple running down the spine.
+    // Classic slither.io boost energy wave traveling down the spine.
     if (detail && boost > 0.08 && halo) {
       const pulse = Math.sin(d * 0.1 - time * 0.015);
       if (pulse > 0.25) {
-        c.globalAlpha = boost * (pulse - 0.25) * 0.55;
-        const pr = r * 1.45;
+        c.globalAlpha = boost * (pulse - 0.25) * 0.52;
+        const pr = r * 1.42;
         c.drawImage(halo, segX[k] - pr, segY[k] - pr, pr * 2, pr * 2);
         c.globalAlpha = 1;
       }

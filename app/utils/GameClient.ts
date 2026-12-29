@@ -141,7 +141,14 @@ export class GameClient {
         });
     });
     socket.on("pong", () => {
-      const ping = Math.round(performance.now() - this.lastProbe);
+      const sample = Math.round(performance.now() - this.lastProbe);
+      const prev = this.view.ping;
+      const ping =
+        prev === null
+          ? sample
+          : Math.round(
+              prev + Math.max(-24, Math.min(32, sample - prev)) * 0.35,
+            );
       if (this.world) this.world.rtt = ping;
       this.patch({ ping });
     });
@@ -172,7 +179,7 @@ export class GameClient {
         this.patch({ status: "lobby" });
       }, 650);
     });
-    this.probes = window.setInterval(() => this.probe(), 2200);
+    this.probes = window.setInterval(() => this.probe(), 600);
     socket.connect();
   }
   private probe() {

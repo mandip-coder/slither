@@ -1,6 +1,7 @@
 import { paintSnake } from "./SnakePainter";
 import { snakeScale, wrapAngle } from "../../server/src/utils/motion";
 import { GAME_CONFIG as G } from "../../server/src/config/game.config";
+import { NETWORK_CONFIG as N } from "../../server/src/config/network.config";
 import { Camera } from "./Camera";
 import { BodyPath } from "./BodyPath";
 import { PERFORMANCE_CONFIG } from "../../server/src/config/performance.config";
@@ -252,8 +253,8 @@ export class Renderer {
     }
     this.visible = 0;
     for (const [, qx, qy, radius, color] of world.food.values()) {
-      const bx = qx / 4,
-        by = qy / 4;
+      const bx = qx / N.COORD_SCALE,
+        by = qy / N.COORD_SCALE;
       if (!this.inView(bx, by)) continue;
       this.visible++;
       const wobble = settings.motion && this.level.pulse;

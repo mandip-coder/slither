@@ -16,6 +16,7 @@ function botLimit(value: string | undefined, fallback: number) {
 export class RoomManager {
   readonly rooms = new Map<string, GameLoop>();
   private serial = 0;
+  public onRoomTick?: (id: string, room: GameLoop) => void;
   constructor(
     private capacity = limit(
       process.env.ROOM_CAPACITY,
@@ -35,6 +36,7 @@ export class RoomManager {
     if (this.rooms.size >= this.maxRooms) return null;
     const id = "arena-" + ++this.serial;
     const room = new GameLoop(new GameState(), this.botTarget);
+    room.onTick = () => this.onRoomTick?.(id, room);
     this.rooms.set(id, room);
     room.start();
     logger.info("Room started", { id });

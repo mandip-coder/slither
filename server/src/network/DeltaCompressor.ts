@@ -7,7 +7,7 @@ import { NETWORK_CONFIG as N } from "../config/network.config";
 import { SKINS } from "../config/cosmetics";
 
 type SeenCell = { version: number; positions: Map<string, number> };
-const quantize = (v: number) => Math.round(v * 4);
+const quantize = (v: number) => Math.round(v * N.COORD_SCALE);
 // One cursor per connected player. Advance only on ordered, writable sends.
 export class DeltaCompressor {
   private tick: number | null = null;

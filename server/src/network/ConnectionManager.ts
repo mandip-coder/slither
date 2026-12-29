@@ -44,7 +44,7 @@ export class ConnectionManager {
     const events = new Bucket(100, 140),
       inputs = new Bucket(N.MAX_INPUT_RATE, 12),
       joins = new Bucket(1, 2),
-      probes = new Bucket(2),
+      probes = new Bucket(5),
       sync = new Bucket(0.5, 1);
     const leave = () => {
       const { roomId, playerId } = socket.data;
