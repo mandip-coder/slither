@@ -29,8 +29,13 @@ const gradle = resolve(
 );
 execSync(`"${gradle}" assembleDebug`, { cwd: "android", stdio: "inherit", env });
 mkdirSync("downloads", { recursive: true });
+mkdirSync("public", { recursive: true });
 copyFileSync(
   "android/app/build/outputs/apk/debug/coilrush.apk",
   "downloads/coilrush.apk",
 );
-console.log("\nAPK: downloads/coilrush.apk");
+copyFileSync(
+  "android/app/build/outputs/apk/debug/coilrush.apk",
+  "public/coilrush.apk",
+);
+console.log("\nAPK: downloads/coilrush.apk and public/coilrush.apk");
