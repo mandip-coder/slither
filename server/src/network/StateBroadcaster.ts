@@ -41,6 +41,18 @@ export class StateBroadcaster {
   reset(id: string) {
     this.cursors.delete(id);
   }
+  flushDeaths(roomId: string, room: GameLoop) {
+    const state = room.getGameState();
+    for (const player of state.players.values()) {
+      if (!player.result) continue;
+      const socket = this.io.sockets.sockets.get(player.socketId);
+      if (!socket) continue;
+      socket.emit("player-died", player.result);
+      this.reset(socket.id);
+      this.manager.release(roomId, player.id);
+      socket.data.roomId = socket.data.playerId = undefined;
+    }
+  }
   broadcastRoom(roomId: string, room: GameLoop) {
     const state = room.getGameState();
     let hadSkipped = false;

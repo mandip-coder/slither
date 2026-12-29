@@ -1,7 +1,7 @@
 import type { GameState } from "../core/GameState";
 import type { Snake } from "../entities/Snake";
 import { SpatialGrid } from "./SpatialGrid";
-import { distanceSquared, distanceToSegmentSquared } from "../utils/math";
+import { distanceToSegmentSquared } from "../utils/math";
 import { GAME_CONFIG as G } from "../config/game.config";
 import {
   MAX_SNAKE_SCALE,
@@ -9,6 +9,8 @@ import {
   snakeScale,
   stride,
 } from "../utils/motion";
+
+const HIT_PAD = 0.7;
 
 export class CollisionSystem {
   name = "CollisionSystem";
@@ -19,8 +21,12 @@ export class CollisionSystem {
     const hits = new Map<Snake, Snake>();
     for (const snake of state.snakes.values()) {
       if (!snake.isAlive || snake.protected) continue;
-      const headR = G.HEAD_RADIUS * snakeScale(snake.mass);
-      const queryR = headR + G.HEAD_RADIUS * MAX_SNAKE_SCALE;
+      const headR = G.HEAD_RADIUS * snakeScale(snake.mass) + HIT_PAD;
+      const queryR =
+        headR +
+        G.HEAD_RADIUS * MAX_SNAKE_SCALE +
+        HIT_PAD +
+        stride * G.BOOST_MULTIPLIER;
       for (const other of this.grid.getSnakesInRadius(snake.head, queryR)) {
         if (other === snake || other.protected) continue;
         if (this.hits(snake, other, headR)) {
@@ -59,21 +65,24 @@ export class CollisionSystem {
   }
   private hits(snake: Snake, other: Snake, headR: number) {
     const otherScale = snakeScale(other.mass);
-    const otherHeadR = G.HEAD_RADIUS * otherScale;
+    const otherHeadR = G.HEAD_RADIUS * otherScale + HIT_PAD;
     if (
-      distanceSquared(snake.head, other.head) <=
+      distanceToSegmentSquared(other.head, snake.previous, snake.head) <=
       (headR + otherHeadR) ** 2
     )
       return true;
-    const bodyHitSq = (headR + G.SEGMENT_RADIUS * otherScale) ** 2;
+    const bodyHitSq = (headR + G.SEGMENT_RADIUS * otherScale + HIT_PAD) ** 2;
+    const mid = {
+      x: (snake.previous.x + snake.head.x) * 0.5,
+      y: (snake.previous.y + snake.head.y) * 0.5,
+    };
     const trail = other.trail;
     for (let i = trail.length - 1; i > 0; i -= perSegment) {
+      const a = trail[i];
+      const b = trail[Math.max(0, i - perSegment)];
       if (
-        distanceToSegmentSquared(
-          snake.head,
-          trail[i],
-          trail[Math.max(0, i - perSegment)],
-        ) <= bodyHitSq
+        distanceToSegmentSquared(mid, a, b) <= bodyHitSq ||
+        distanceToSegmentSquared(snake.head, a, b) <= bodyHitSq
       )
         return true;
     }

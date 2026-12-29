@@ -172,6 +172,15 @@ export class Renderer {
   }
   explode(world: InterpolationManager) {
     if (!world.local) return;
+    if (Number.isFinite(world.raw.x) && Number.isFinite(world.raw.y)) {
+      this.particles.emit(
+        world.raw.x,
+        world.raw.y,
+        world.local.look.particle,
+        24,
+        world.local.look.burst,
+      );
+    }
     this.dissolve(world.local);
     this.shake = 6;
   }
@@ -210,6 +219,7 @@ export class Renderer {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
+    const playback = world.remoteTime(now);
     const pose = world.predict(now);
     if (!dead) this.camera.update(pose, w, h, dt, settings.motion);
     this.x = this.camera.x;
@@ -277,7 +287,6 @@ export class Renderer {
     this.time = settings.motion ? now : 0;
     this.dt = dt;
     this.remoteJump = 0;
-    const playback = world.remoteTime(now);
 
     for (const t of world.tracks.values()) {
       if (t === world.local) continue;

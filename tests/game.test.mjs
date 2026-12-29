@@ -397,3 +397,31 @@ test("bot-enabled room spawns live bots with preserved scores and radar data", (
   assert.ok(Array.isArray(f.radar) && f.radar.length >= 9);
   assert.ok(room.getScoreSystem().getLeaderboard().length >= 2);
 });
+test("collision clamps deep predicted penetration during network latency and detects swept hits", () => {
+  const { room, state, s, add } = setup();
+  // Enemy snake oriented vertically along x = 2050 crossing y = 2100.
+  const b = add("b", 2050, 2120, Math.PI / 2);
+  s.ticks = b.ticks = 180;
+  room.tick();
+  const p = state.players.get("a");
+  const cursor = new DeltaCompressor();
+  const world = new InterpolationManager(s.id);
+  world.rtt = 240;
+  world.apply(cursor.build(room, p, s), 100);
+  world.remoteTime(100);
+  world.direction = 0;
+  world.boost = true;
+  world.remember({ seq: 1, direction: 0, isBoosting: true }, 100);
+  const blocked = world.predict(340);
+  // Head must stop near visual body surface (x <= 2050 - 18 + 0.5) instead of plowing through x=2050.
+  assert.ok(blocked.head.x < 2034, `expected surface clamp, got x=${blocked.head.x}`);
+  // Turning away must remain free instead of sticking.
+  world.direction = Math.PI;
+  world.remember({ seq: 2, direction: Math.PI, isBoosting: false }, 120);
+  const escaped = world.predict(340);
+  assert.ok(escaped.head.x <= blocked.head.x);
+  // Server swept check also catches a boosting head stepping past an enemy segment.
+  s.wantsBoost = true;
+  for (let i = 0; i < 12 && s.isAlive; i++) room.tick();
+  assert.equal(s.isAlive, false);
+});

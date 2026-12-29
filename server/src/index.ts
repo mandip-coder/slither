@@ -17,6 +17,8 @@ export function initializeGameServer(
   rooms.onRoomTick = (id, room) => {
     if (room.getGameState().currentTick % ticksPerBroadcast === 0) {
       broadcaster.broadcastRoom(id, room);
+    } else {
+      broadcaster.flushDeaths(id, room);
     }
   };
   broadcaster.start();

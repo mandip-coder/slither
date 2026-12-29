@@ -46,6 +46,40 @@ export type Display = Pose & {
   mass: number;
   extension?: Point[];
 };
+type ContactSegment = {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  limSq: number;
+};
+
+function pointSegmentDistSq(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+) {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const wx = px - ax;
+  const wy = py - ay;
+  const c1 = vx * wx + vy * wy;
+  if (c1 <= 0) return wx * wx + wy * wy;
+  const c2 = vx * vx + vy * vy;
+  if (c2 <= c1) {
+    const dx = px - bx;
+    const dy = py - by;
+    return dx * dx + dy * dy;
+  }
+  const b = c1 / c2;
+  const dx = px - (ax + b * vx);
+  const dy = py - (ay + b * vy);
+  return dx * dx + dy * dy;
+}
+
 function copyPose(s: Sample): Display {
   return {
     head: { ...s.head },
@@ -316,6 +350,77 @@ export class InterpolationManager {
     }
     return "ok";
   }
+  private collectObstacles(origin: Point, reach: number, headR: number) {
+    const out: ContactSegment[] = [];
+    if (this.playedAt <= 0 || this.local?.shield || this.tracks.size <= 1)
+      return out;
+    for (const t of this.tracks.values()) {
+      if (t === this.local || t.shield || t.trail.length === 0) continue;
+      const other = interpolate(t, this.playback);
+      const otherScale = snakeScale(other.mass ?? other.length);
+      const headLim = headR + G.HEAD_RADIUS * otherScale + 0.1;
+      const bodyLim = headR + G.SEGMENT_RADIUS * otherScale + 0.1;
+      const ox = origin.x,
+        oy = origin.y;
+      if (
+        Math.abs(other.head.x - ox) <= reach + headLim &&
+        Math.abs(other.head.y - oy) <= reach + headLim
+      ) {
+        out.push({
+          ax: other.head.x,
+          ay: other.head.y,
+          bx: other.head.x,
+          by: other.head.y,
+          limSq: headLim * headLim,
+        });
+      }
+      const box = reach + bodyLim;
+      const bodyLimSq = bodyLim * bodyLim;
+      const endIdx = Math.min(
+        t.trail.length - 1,
+        Math.max(0, t.trail.length - 1 - Math.floor(other.skip)),
+      );
+      const tailIdx = Math.max(0, endIdx - Math.ceil(other.size));
+      let prev = other.head;
+      for (let i = endIdx; i >= tailIdx; i -= perSegment) {
+        const curr = t.trail[i];
+        if (
+          Math.max(prev.x, curr.x) >= ox - box &&
+          Math.min(prev.x, curr.x) <= ox + box &&
+          Math.max(prev.y, curr.y) >= oy - box &&
+          Math.min(prev.y, curr.y) <= oy + box
+        ) {
+          out.push({
+            ax: prev.x,
+            ay: prev.y,
+            bx: curr.x,
+            by: curr.y,
+            limSq: bodyLimSq,
+          });
+        }
+        prev = curr;
+        if (i > tailIdx && i - perSegment < tailIdx) {
+          const tip = t.trail[tailIdx];
+          if (
+            Math.max(prev.x, tip.x) >= ox - box &&
+            Math.min(prev.x, tip.x) <= ox + box &&
+            Math.max(prev.y, tip.y) >= oy - box &&
+            Math.min(prev.y, tip.y) <= oy + box
+          ) {
+            out.push({
+              ax: prev.x,
+              ay: prev.y,
+              bx: tip.x,
+              by: tip.y,
+              limSq: bodyLimSq,
+            });
+          }
+          break;
+        }
+      }
+    }
+    return out;
+  }
   predict(now: number): Display {
     const samples = this.local!.samples;
     const latest = samples[samples.length - 1];
@@ -334,10 +439,41 @@ export class InterpolationManager {
       lead + N.MAX_PACKET_GAP_MS,
       Math.max(0, now - stamp),
     );
+    const myScale = snakeScale(latest.mass);
+    const headR = G.HEAD_RADIUS * myScale + 0.1;
+    const maxDist =
+      (horizon / 1000) * G.SNAKE_SPEED * G.BOOST_MULTIPLIER + 16;
+    const obstacles = this.collectObstacles(latest.head, maxDist, headR);
+    const wallR = G.MAP_RADIUS;
+    const wallSq = wallR * wallR;
+    const wallCheck =
+      this.playedAt > 0 &&
+      Math.hypot(latest.head.x - wallR, latest.head.y - wallR) + maxDist >
+        wallR - 4;
+    const penetrates = (x: number, y: number, fx: number, fy: number) => {
+      if (wallCheck) {
+        const rx = x - wallR,
+          ry = y - wallR,
+          frx = fx - wallR,
+          fry = fy - wallR;
+        const rSq = rx * rx + ry * ry;
+        if (rSq > wallSq && rSq > frx * frx + fry * fry) return true;
+      }
+      for (let k = 0; k < obstacles.length; k++) {
+        const o = obstacles[k];
+        const dTo = pointSegmentDistSq(x, y, o.ax, o.ay, o.bx, o.by);
+        if (dTo < o.limSq) {
+          const dFrom = pointSegmentDistSq(fx, fy, o.ax, o.ay, o.bx, o.by);
+          if (dTo < dFrom - 1e-6) return true;
+        }
+      }
+      return false;
+    };
     const extension: Point[] = [];
     let cmd = this.acknowledged,
       i = 0,
-      arc = 0;
+      arc = 0,
+      clamped = false;
     for (let ms = 0; ms < horizon - 0.0001; ms += G.TICK_INTERVAL) {
       const slice = Math.min(G.TICK_INTERVAL, horizon - ms);
       const at = stamp + ms + slice;
@@ -353,22 +489,47 @@ export class InterpolationManager {
         live ? this.boost : (cmd?.isBoosting ?? latest.isBoosting),
         slice / G.TICK_INTERVAL,
       );
+      if (
+        (wallCheck || obstacles.length > 0) &&
+        penetrates(pose.head.x, pose.head.y, px, py)
+      ) {
+        let lo = 0,
+          hi = 1;
+        const dx = pose.head.x - px,
+          dy = pose.head.y - py;
+        for (let b = 0; b < 6; b++) {
+          const mid = (lo + hi) * 0.5;
+          if (penetrates(px + dx * mid, py + dy * mid, px, py)) hi = mid;
+          else lo = mid;
+        }
+        pose.head.x = px + dx * lo;
+        pose.head.y = py + dy * lo;
+        arc += Math.hypot(pose.head.x - px, pose.head.y - py);
+        if (lo > 0.05) extension.push({ ...pose.head });
+        clamped = true;
+        break;
+      }
       arc += Math.hypot(pose.head.x - px, pose.head.y - py);
       extension.push({ ...pose.head });
     }
     const decay = Math.exp(-age / N.RECOVERY_MS);
     this.raw.x = pose.head.x;
     this.raw.y = pose.head.y;
-    pose.head.x += this.offset.x * decay;
-    pose.head.y += this.offset.y * decay;
-    pose.direction = wrapAngle(pose.direction + this.offset.angle * decay);
-    if (extension.length > 1 && arc > 1) {
-      for (let k = 0; k < extension.length; k++) {
-        const weight = (decay * (k + 1)) / extension.length;
-        extension[k].x += this.offset.x * weight;
-        extension[k].y += this.offset.y * weight;
+    if (!clamped) {
+      pose.head.x += this.offset.x * decay;
+      pose.head.y += this.offset.y * decay;
+      pose.direction = wrapAngle(pose.direction + this.offset.angle * decay);
+      if (extension.length > 1 && arc > 1) {
+        for (let k = 0; k < extension.length; k++) {
+          const weight = (decay * (k + 1)) / extension.length;
+          extension[k].x += this.offset.x * weight;
+          extension[k].y += this.offset.y * weight;
+        }
+        pose.extension = extension;
       }
-      pose.extension = extension;
+    } else {
+      pose.direction = wrapAngle(pose.direction + this.offset.angle * decay);
+      if (extension.length > 1 && arc > 1) pose.extension = extension;
     }
     // Growth holds the physical tail until enough history has accrued.
     // Accumulating true arc distance prevents tail rubberbanding on sharp turns.
