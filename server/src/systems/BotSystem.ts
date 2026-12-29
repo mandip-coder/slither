@@ -139,7 +139,7 @@ export class BotSystem implements ISystem {
     this.thinkOffset.set(playerId, Math.floor(Math.random() * 6));
   }
 
-  private steerBot(snake: Snake, state: GameState): void {
+  private steerBot(snake: Snake, _state: GameState): void {
     const cx = G.WORLD_WIDTH / 2;
     const cy = G.WORLD_HEIGHT / 2;
     const dxCenter = cx - snake.head.x;

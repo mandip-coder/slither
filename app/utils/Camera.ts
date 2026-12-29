@@ -1,11 +1,14 @@
 import type { Display } from "./InterpolationManager";
 import { NETWORK_CONFIG as N } from "../../server/src/config/network.config";
 export const CAMERA = {
-  follow: 14,
-  zoom: 5,
-  boost: 0.93,
-  spawn: 1.1,
+  follow: 12,
+  zoom: 3.4,
+  boost: 0.9,
+  spawn: 1.08,
   reset: 80,
+  lead: 26,
+  leadBoost: 46,
+  leadRate: 4.2,
 };
 export class Camera {
   x = 0;
@@ -13,15 +16,22 @@ export class Camera {
   zoom = 1;
   error = 0;
   private last?: { x: number; y: number };
+  private leadX = 0;
+  private leadY = 0;
   reset() {
     this.last = undefined;
+    this.leadX = 0;
+    this.leadY = 0;
   }
   update(p: Display, w: number, h: number, dt: number, motion: boolean) {
     const floor = Math.max(w, h) / (2 * (N.VIEWPORT_RADIUS - 80));
+    // Noticeable slither.io-style auto zoom-out as the snake grows longer.
+    const growth = Math.max(0, p.length - 50);
+    const baseZoom = w < 640 ? 1.24 : 1.58;
+    const lengthScale = 1 / Math.pow(1 + growth / 140, 0.42);
     const target = Math.max(
       floor,
-      ((w < 640 ? 1.26 : 1.66) / (1 + Math.max(0, p.length - 50) * 0.0013)) *
-        (p.isBoosting && motion ? CAMERA.boost : 1),
+      baseZoom * lengthScale * (p.isBoosting && motion ? CAMERA.boost : 1),
     );
     const { x, y } = p.head;
     if (
@@ -30,6 +40,8 @@ export class Camera {
     ) {
       this.x = x;
       this.y = y;
+      this.leadX = 0;
+      this.leadY = 0;
       this.zoom = target * (!this.last && motion ? CAMERA.spawn : 1);
       this.last = { x, y };
     } else if (dt > 0) {
@@ -37,12 +49,26 @@ export class Camera {
       const u = CAMERA.follow * dt,
         k = -Math.expm1(-u),
         v = 1 - k / u;
-      this.x += k * (this.last.x - this.x) + v * (x - this.last.x);
-      this.y += k * (this.last.y - this.y) + v * (y - this.last.y);
+      const baseX = this.x - this.leadX;
+      const baseY = this.y - this.leadY;
+      const nextBaseX = baseX + k * (this.last.x - baseX) + v * (x - this.last.x);
+      const nextBaseY = baseY + k * (this.last.y - baseY) + v * (y - this.last.y);
       this.zoom = Math.max(
         floor,
         this.zoom + (target - this.zoom) * -Math.expm1(-dt * CAMERA.zoom),
       );
+      let goalLeadX = 0;
+      let goalLeadY = 0;
+      if (motion && Number.isFinite(p.direction)) {
+        const dist = (p.isBoosting ? CAMERA.leadBoost : CAMERA.lead) / this.zoom;
+        goalLeadX = Math.cos(p.direction) * dist;
+        goalLeadY = Math.sin(p.direction) * dist;
+      }
+      const lk = -Math.expm1(-dt * CAMERA.leadRate);
+      this.leadX += (goalLeadX - this.leadX) * lk;
+      this.leadY += (goalLeadY - this.leadY) * lk;
+      this.x = nextBaseX + this.leadX;
+      this.y = nextBaseY + this.leadY;
       this.last.x = x;
       this.last.y = y;
     }

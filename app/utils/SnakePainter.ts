@@ -186,7 +186,7 @@ export function paintSnake(
     base = grad;
   }
   if (options.meshSpacing)
-    paintRibbon(c, points, count, look, time, options.meshSpacing, base);
+    paintRibbon(c, points, count, look, time, options.meshSpacing, base, scale);
   else {
     // Smooth only inside the sample hull. Do not overshoot corners.
     const path = new Path2D();

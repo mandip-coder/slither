@@ -48,6 +48,7 @@ export function paintRibbon(
   time: number,
   spacing: number,
   base: string | CanvasGradient,
+  scale = 1,
 ) {
   count = visibleArc(points, count);
   if (nx.length < count) {
@@ -63,7 +64,7 @@ export function paintRibbon(
     nx[i] = -dy * k;
     ny[i] = dx * k;
   }
-  const r = G.SEGMENT_RADIUS;
+  const r = G.SEGMENT_RADIUS * scale;
   const strip = (
     color: string | CanvasGradient,
     width: number,
@@ -93,7 +94,9 @@ export function paintRibbon(
     }
     c.fill();
   };
-  strip("#acbee0", r + 0.25);
+  strip("#00000055", r + 2.2 * scale, 0, 0, 0, 4.5 * scale);
+  strip("#080c12", r + 1.4);
+  strip("#d2e4ff44", r + 0.35);
   strip(base, r - 0.65);
   const cycle = Math.round(30 / spacing);
   switch (look.pattern) {
