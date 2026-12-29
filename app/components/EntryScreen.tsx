@@ -276,9 +276,12 @@ export default function EntryScreen({
             <span>Download APK</span>
             <Icon name="download" />
           </a>
-          <span className="app-btn ios" aria-disabled="true">
+          <span
+            className="app-btn ios"
+            title="In Safari: tap Share → Add to Home Screen"
+          >
             <Icon name="apple" />
-            <span>iOS · Coming soon</span>
+            <span>iOS · Add to Home</span>
           </span>
         </div>
       </div>
