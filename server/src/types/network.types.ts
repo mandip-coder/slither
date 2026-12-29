@@ -60,6 +60,7 @@ export interface Snapshot {
   kills: number;
   rank: number;
   leaderboard?: LeaderboardEntry[];
+  radar?: number[];
   tickMs?: number;
 }
 export interface ToServer {

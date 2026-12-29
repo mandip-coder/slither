@@ -10,6 +10,7 @@ type Options = {
   detail: boolean;
   shield?: boolean;
   gaze?: number;
+  scale?: number;
   meshSpacing?: number;
 };
 const tau = 2 * Math.PI;
@@ -142,7 +143,8 @@ export function paintSnake(
 ) {
   if (count < 2) return;
   const { time, detail, boost } = options;
-  const radius = G.SEGMENT_RADIUS,
+  const scale = options.scale ?? 1;
+  const radius = G.SEGMENT_RADIUS * scale,
     w = radius * 2;
   const tip = points[count - 1],
     first = points[0];
@@ -207,14 +209,21 @@ export function paintSnake(
       c.strokeStyle = color;
       c.stroke(path);
     };
+    if (detail) {
+      // Soft dark drop shadow floats the snake over the dark hex tiles.
+      c.save();
+      c.translate(0, 4.5 * scale);
+      stroke("#00000066", w + 4 * scale);
+      c.restore();
+    }
     if (detail && (look.glow || boost)) {
-      c.globalAlpha = look.glow * 0.045 + boost * 0.12;
-      stroke(look.light, w + 7 + boost * 6);
+      c.globalAlpha = look.glow * 0.065 + boost * 0.24;
+      stroke(look.light, w + (9 + boost * 10) * scale);
       c.globalAlpha = 1;
     }
-    stroke("#09112b", w + 2.2);
-    // A neutral rim keeps dark player palettes readable against the arena.
-    stroke("#a8c7e8", w + 0.25);
+    stroke("#080c12", w + 2.4);
+    // Subtle rim keeps dark palettes readable against the dark hex background.
+    stroke("#d2e4ff44", w + 0.5);
     stroke(base, w - 0.8);
     c.lineCap = "butt";
     switch (look.pattern) {
@@ -290,12 +299,13 @@ export function paintSnake(
   c.translate(first.x, first.y);
   if (options.shield) {
     c.strokeStyle = "#acf4ffbd";
-    c.lineWidth = 1.3;
+    c.lineWidth = 1.5;
     c.beginPath();
-    c.arc(0, 0, 15, 0, tau);
+    c.arc(0, 0, 15 * scale, 0, tau);
     c.stroke();
   }
   c.rotate(direction);
+  c.scale(scale, scale);
   head(c, look, time, options.gaze ?? 0);
   c.restore();
 }

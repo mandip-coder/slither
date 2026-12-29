@@ -107,6 +107,18 @@ export default function GamePage() {
             ))}
           </div>
           <div className="map" aria-label="Your position in the arena">
+            {Array.from(
+              { length: Math.floor(view.radar.length / 2) },
+              (_, idx) => (
+                <em
+                  key={idx}
+                  style={{
+                    left: view.radar[idx * 2] + "%",
+                    top: view.radar[idx * 2 + 1] + "%",
+                  }}
+                />
+              ),
+            )}
             <i style={{ left: view.x + "%", top: view.y + "%" }} />
           </div>
           <div className={view.boost ? "boost-status active" : "boost-status"}>

@@ -3,6 +3,7 @@ const { createServer } = require("node:http");
 const next = require("next");
 const { Server } = require("socket.io");
 const { initializeGameServer } = require("./server/dist/index");
+const { RoomManager } = require("./server/dist/core/RoomManager");
 const { NETWORK_CONFIG } = require("./server/dist/config/network.config");
 const { Bucket } = require("./server/dist/utils/validation");
 const dev = process.env.NODE_ENV !== "production";
@@ -21,8 +22,21 @@ const appOrigins = (process.env.APP_ORIGINS ?? "http://localhost")
   .split(",")
   .map((v) => v.trim())
   .filter(Boolean);
+function clientIp(req) {
+  if (process.env.TRUST_PROXY === "1") {
+    const forwarded = req.headers["x-forwarded-for"];
+    const first =
+      typeof forwarded === "string" ? forwarded.split(",")[0]?.trim() : "";
+    if (first) return first;
+  }
+  return req.socket.remoteAddress;
+}
+function pruneAttempts(now) {
+  for (const [ip, entry] of attempts)
+    if (now - entry.last > 60000) attempts.delete(ip);
+}
 function allowRequest(req, done) {
-  const ip = req.socket.remoteAddress;
+  const ip = clientIp(req);
   let allowed = false;
   try {
     const origin = req.headers.origin;
@@ -39,6 +53,7 @@ function allowRequest(req, done) {
   const now = Date.now();
   let entry = attempts.get(ip);
   if (!entry) {
+    if (attempts.size >= 4096) pruneAttempts(now);
     if (attempts.size >= 4096) return done("Busy", false);
     attempts.set(ip, (entry = { bucket: new Bucket(5, 30), last: now }));
   }
@@ -62,11 +77,14 @@ app
       pingInterval: NETWORK_CONFIG.PING_INTERVAL,
       pingTimeout: NETWORK_CONFIG.PING_TIMEOUT,
     });
-    const game = initializeGameServer(io);
-    const prune = setInterval(() => {
-      for (const [ip, entry] of attempts)
-        if (Date.now() - entry.last > 60000) attempts.delete(ip);
-    }, 60000);
+    const rawBots = Number(process.env.BOT_TARGET);
+    const botTarget =
+      process.env.BOT_TARGET && Number.isInteger(rawBots) && rawBots >= 0
+        ? Math.min(rawBots, 50)
+        : 12;
+    const rooms = new RoomManager(undefined, undefined, botTarget);
+    const game = initializeGameServer(io, rooms);
+    const prune = setInterval(() => pruneAttempts(Date.now()), 60000);
     let stopping = false;
     function shutdown() {
       if (stopping) return;

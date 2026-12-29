@@ -27,11 +27,47 @@ export class FoodSystem implements ISystem {
     // Process dead snakes (convert to food)
     this.processDeadSnakes(gameState);
 
+    // Boosting snakes leave a trail of glowing pellets behind their tail
+    this.dropBoostFood(gameState);
+
     // Apply magnet effect (food pulled to snakes)
     this.applyMagnetEffect(gameState, deltaTime);
 
     // Spawn new food if needed
     this.spawnFood(gameState);
+  }
+
+  private dropBoostFood(state: GameState): void {
+    if (state.food.size >= GAME_CONFIG.FOOD_LIMIT) return;
+    for (const snake of state.snakes.values()) {
+      if (
+        !snake.isAlive ||
+        !snake.isBoosting ||
+        snake.ticks % 18 !== 0 ||
+        snake.trail.length < 2
+      )
+        continue;
+      const tail = snake.trail[0];
+      if (
+        (tail.x - GAME_CONFIG.MAP_RADIUS) ** 2 +
+          (tail.y - GAME_CONFIG.MAP_RADIUS) ** 2 >
+        (GAME_CONFIG.MAP_RADIUS - 20) ** 2
+      )
+        continue;
+      const drop = new Food(
+        state.nextId(),
+        {
+          x: tail.x + randomFloat(-6, 6),
+          y: tail.y + randomFloat(-6, 6),
+        },
+        GAME_CONFIG.FOOD_VALUE,
+        randomFloat(GAME_CONFIG.FOOD_MIN_SIZE + 1, GAME_CONFIG.FOOD_MAX_SIZE + 1),
+        randomElement(GAME_CONFIG.FOOD_COLORS),
+      );
+      state.addFood(drop);
+      this.spatialGrid.addFood(drop);
+      if (state.food.size >= GAME_CONFIG.FOOD_LIMIT) break;
+    }
   }
 
   /**
@@ -41,6 +77,7 @@ export class FoodSystem implements ISystem {
     const { snakes } = gameState;
     const magnetRadius = GAME_CONFIG.MAGNET_RADIUS;
     const magnetRadiusSq = magnetRadius * magnetRadius;
+    const pulled = new Set<string>();
 
     for (const snake of snakes.values()) {
       if (!snake.isAlive) continue;
@@ -51,9 +88,10 @@ export class FoodSystem implements ISystem {
       const nearbyFood = this.spatialGrid.getFoodInRadius(head, magnetRadius);
 
       for (const foodItem of nearbyFood) {
+        if (pulled.has(foodItem.id)) continue;
         const distSq = distanceSquared(head, foodItem.position);
 
-        if (distSq < magnetRadiusSq) {
+        if (distSq < magnetRadiusSq && distSq > 0.000001) {
           const dist = Math.sqrt(distSq);
 
           // Food is inside magnet radius!
@@ -65,19 +103,16 @@ export class FoodSystem implements ISystem {
           const maxSpeed = 600;
           const minSpeed = 50;
           const speed = minSpeed + (maxSpeed - minSpeed) * pullStrength;
+          const step = Math.min(dist, speed * deltaTime);
 
           const dx = head.x - foodItem.position.x;
           const dy = head.y - foodItem.position.y;
-          const angle = Math.atan2(dy, dx);
 
-          // Remove from grid at old position
-          this.spatialGrid.removeFood(foodItem.id);
+          foodItem.position.x += (dx / dist) * step;
+          foodItem.position.y += (dy / dist) * step;
 
-          foodItem.position.x += Math.cos(angle) * speed * deltaTime;
-          foodItem.position.y += Math.sin(angle) * speed * deltaTime;
-
-          // Re-add to grid at new position
-          this.spatialGrid.addFood(foodItem);
+          this.spatialGrid.moveFood(foodItem);
+          pulled.add(foodItem.id);
         }
       }
     }

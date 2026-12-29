@@ -123,7 +123,7 @@ export function paintRibbon(
       2,
       cycle,
       1,
-      -Math.floor((time * 0.036) / spacing) % cycle,
+      ((-Math.floor((time * 0.036) / spacing) % cycle) + cycle) % cycle,
     );
   strip(
     look.material === "Chrome" ? "#ffffff94" : "#ffffff30",

@@ -137,6 +137,15 @@ export class InterpolationManager {
     const prior = this.frame;
     if (prior && frame.tick <= prior.tick) return "stale";
     if (frame.base !== null && frame.base !== prior?.tick) return "gap";
+    // Pre-validate every snake id exists before mutating clocks, food, or tracks.
+    const incomingIds = new Set(frame.added.map(([id]) => id));
+    for (const [id] of frame.snakes) {
+      const known =
+        frame.base === null
+          ? incomingIds.has(id)
+          : this.tracks.has(id) || incomingIds.has(id);
+      if (!known) return "gap";
+    }
     const time = frame.tick * G.TICK_INTERVAL;
     const before = this.local ? this.predict(now) : null;
     // Adopt new probes only during reconciliation. A ping spike must not move

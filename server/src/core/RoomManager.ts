@@ -8,6 +8,11 @@ function limit(value: string | undefined, fallback: number) {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? Math.min(n, 500) : fallback;
 }
+function botLimit(value: string | undefined, fallback: number) {
+  if (value === undefined || value === "") return fallback;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? Math.min(n, 50) : fallback;
+}
 export class RoomManager {
   readonly rooms = new Map<string, GameLoop>();
   private serial = 0;
@@ -17,13 +22,19 @@ export class RoomManager {
       GAME_CONFIG.MAX_PLAYERS_PER_ROOM,
     ),
     private maxRooms = limit(process.env.MAX_ROOMS, NETWORK_CONFIG.MAX_ROOMS),
+    private botTarget = botLimit(process.env.BOT_TARGET, 0),
   ) {}
+  private humanCount(room: GameLoop) {
+    return (
+      room.getGameState().players.size - (room.getBotSystem()?.count ?? 0)
+    );
+  }
   assign() {
     for (const [id, room] of this.rooms)
-      if (room.getGameState().players.size < this.capacity) return id;
+      if (this.humanCount(room) < this.capacity) return id;
     if (this.rooms.size >= this.maxRooms) return null;
     const id = "arena-" + ++this.serial;
-    const room = new GameLoop(new GameState());
+    const room = new GameLoop(new GameState(), this.botTarget);
     this.rooms.set(id, room);
     room.start();
     logger.info("Room started", { id });
@@ -34,7 +45,8 @@ export class RoomManager {
     if (!room) return;
     room.getInputHandler().removePlayer(playerId);
     room.getGameState().removePlayer(playerId);
-    if (!room.getGameState().players.size) {
+    if (this.humanCount(room) <= 0) {
+      room.getBotSystem()?.clear(room.getGameState());
       room.stop();
       this.rooms.delete(id);
     }

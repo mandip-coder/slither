@@ -43,6 +43,7 @@ export class StateBroadcaster {
   broadcast() {
     for (const [roomId, room] of this.manager.rooms) {
       const state = room.getGameState();
+      let hadSkipped = false;
       for (const player of state.players.values()) {
         const socket = this.io.sockets.sockets.get(player.socketId);
         if (!socket) continue;
@@ -55,6 +56,7 @@ export class StateBroadcaster {
         }
         if (!socket.conn.transport.writable) {
           this.skipped++;
+          hadSkipped = true;
           continue;
         }
         const local = state.getSnakeByPlayerId(player.id);
@@ -67,7 +69,7 @@ export class StateBroadcaster {
         this.sent++;
         socket.emit(frame.base === null ? "game-state" : "delta-update", frame);
       }
-      state.eliminated.clear();
+      if (!hadSkipped) state.eliminated.clear();
     }
     const now = performance.now();
     if (now - this.lastReport >= 30000) {

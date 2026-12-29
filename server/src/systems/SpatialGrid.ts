@@ -1,6 +1,7 @@
 import type { Point } from "../types/game.types";
 import type { Snake } from "../entities/Snake";
 import type { Food } from "../entities/Food";
+import { GAME_CONFIG } from "../config/game.config";
 import { PERFORMANCE_CONFIG } from "../config/performance.config";
 import { perSegment } from "../utils/motion";
 
@@ -49,7 +50,7 @@ export class SpatialGrid {
   }
   getSnakesInRadius(p: Point, r: number) {
     const snakes = new Set<Snake>();
-    this.visit(p, r + 15, (k) =>
+    this.visit(p, r + GAME_CONFIG.SEGMENT_SPACING, (k) =>
       this.bodies.get(k)?.forEach((s) => {
         if (s.isAlive) snakes.add(s);
       }),
@@ -63,6 +64,17 @@ export class SpatialGrid {
     cell.items.add(item);
     cell.version = ++this.change;
     this.locations.set(item.id, key);
+  }
+  moveFood(item: Food) {
+    const oldKey = this.locations.get(item.id);
+    const newKey = this.key(item.position);
+    if (oldKey === newKey) {
+      const cell = this.food.get(newKey);
+      if (cell) cell.version = ++this.change;
+      return;
+    }
+    this.removeFood(item.id);
+    this.addFood(item);
   }
   removeFood(id: string) {
     const k = this.locations.get(id);

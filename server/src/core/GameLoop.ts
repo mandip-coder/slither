@@ -5,6 +5,7 @@ import { PhysicsSystem } from "../systems/PhysicsSystem";
 import { CollisionSystem } from "../systems/CollisionSystem";
 import { FoodSystem } from "../systems/FoodSystem";
 import { ScoreSystem } from "../systems/ScoreSystem";
+import { BotSystem } from "../systems/BotSystem";
 import { SpatialGrid } from "../systems/SpatialGrid";
 import { InputHandler } from "../network/InputHandler";
 import { GAME_CONFIG } from "../config/game.config";
@@ -31,8 +32,9 @@ export class GameLoop {
   private collisionSystem: CollisionSystem;
   private foodSystem: FoodSystem;
   private scoreSystem: ScoreSystem;
+  private botSystem?: BotSystem;
 
-  constructor(gameState: GameState) {
+  constructor(gameState: GameState, botTarget = 0) {
     this.gameState = gameState;
     this.performanceMonitor = new PerformanceMonitor();
     this.spatialGrid = new SpatialGrid();
@@ -52,6 +54,10 @@ export class GameLoop {
       this.foodSystem,
       this.scoreSystem,
     ];
+    if (botTarget > 0) {
+      this.botSystem = new BotSystem(this.spatialGrid, botTarget);
+      this.systems.unshift(this.botSystem);
+    }
 
     logger.info("GameLoop initialized", {
       tickRate: GAME_CONFIG.TICK_RATE,
@@ -198,6 +204,13 @@ export class GameLoop {
    */
   getInputHandler(): InputHandler {
     return this.inputHandler;
+  }
+
+  /**
+   * Get optional bot system
+   */
+  getBotSystem(): BotSystem | undefined {
+    return this.botSystem;
   }
 
   /**

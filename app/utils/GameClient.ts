@@ -10,6 +10,7 @@ import type {
 import type { LeaderboardEntry } from "../../server/src/types/game.types";
 import { GAME_CONFIG as G } from "../../server/src/config/game.config";
 import { NETWORK_CONFIG as N } from "../../server/src/config/network.config";
+import { wrapAngle } from "../../server/src/utils/motion";
 import { Controls } from "./Controls";
 import { Renderer } from "./Renderer";
 import { AudioCue } from "./Audio";
@@ -34,6 +35,7 @@ export interface View {
   playerId: string;
   x: number;
   y: number;
+  radar: number[];
   debug: string;
 }
 export const initial: View = {
@@ -52,6 +54,7 @@ export const initial: View = {
   playerId: "",
   x: 50,
   y: 50,
+  radar: [],
   debug: "",
 };
 export class GameClient {
@@ -155,6 +158,7 @@ export class GameClient {
     });
     socket.on("player-spawned", ({ playerId, snakeId }) => {
       if (!this.join) return;
+      clearTimeout(this.timeout);
       this.world = new InterpolationManager(snakeId);
       this.world.rtt = this.view.ping ?? 0;
       this.view = { ...this.view, playerId };
@@ -168,6 +172,7 @@ export class GameClient {
       this.renderer.explode(this.world);
       this.audio.death();
       this.patch({ status: "dead", result });
+      clearTimeout(this.timeout);
       this.timeout = window.setTimeout(() => {
         this.clear();
         this.patch({ status: "lobby" });
@@ -203,6 +208,7 @@ export class GameClient {
   }
   private sendJoin() {
     if (!this.join) return;
+    clearTimeout(this.timeout);
     this.socket.emit("join-room", this.join);
     this.timeout = window.setTimeout(() => {
       this.leave();
@@ -234,6 +240,7 @@ export class GameClient {
     }
     if (frame.leaderboard)
       this.view = { ...this.view, board: frame.leaderboard };
+    if (frame.radar) this.view = { ...this.view, radar: frame.radar };
     if (first) {
       clearTimeout(this.timeout);
       this.renderer.reset(now);
@@ -265,7 +272,7 @@ export class GameClient {
     if (elapsed < 1000 / N.INPUT_RATE && !changed) return;
     if (
       !changed &&
-      Math.abs(world.direction - this.lastDir) < 0.003 &&
+      Math.abs(wrapAngle(world.direction - this.lastDir)) < 0.003 &&
       elapsed < 350
     )
       return;

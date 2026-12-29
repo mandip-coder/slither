@@ -85,7 +85,7 @@ export class DeltaCompressor {
       for (const f of cell.items) {
         const x = quantize(f.position.x),
           y = quantize(f.position.y),
-          packed = x * 65536 + y;
+          packed = (x + 0x20000) * 0x100000 + (y + 0x20000);
         positions.set(f.id, packed);
         if (packed !== prev?.positions.get(f.id))
           frame.food.push([f.id, x, y, Math.round(f.radius * 10), f.color]);
@@ -103,6 +103,17 @@ export class DeltaCompressor {
     if (this.board !== board) {
       frame.leaderboard = board;
       this.board = board;
+    }
+    if (frame.base === null || state.currentTick % 4 === 0) {
+      const radar: number[] = [];
+      for (const s of state.snakes.values()) {
+        if (!s.isAlive || s.id === local.id) continue;
+        radar.push(
+          Math.round((s.head.x / state.worldSize.width) * 100),
+          Math.round((s.head.y / state.worldSize.height) * 100),
+        );
+      }
+      frame.radar = radar;
     }
     if (process.env.NODE_ENV === "development")
       frame.tickMs = room.getPerformanceMonitor().getAverageTickTime();

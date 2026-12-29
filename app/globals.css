@@ -85,10 +85,10 @@ svg {
   flex-direction: column;
   align-items: center;
   background: radial-gradient(
-    ellipse at 47% 42%,
-    #253675 0,
-    #151e50 47%,
-    #090e2a 92%
+    ellipse at 50% 42%,
+    #1e2733 0,
+    #131922 52%,
+    #0b0f14 95%
   );
 }
 .lobby:before {
@@ -96,8 +96,8 @@ svg {
   position: fixed;
   inset: 0;
   background-image:
-    linear-gradient(#8eacff0a 1px, transparent 1px),
-    linear-gradient(90deg, #8eacff0a 1px, transparent 1px);
+    linear-gradient(#ffffff06 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff06 1px, transparent 1px);
   background-size: 56px 56px;
   mask-image: radial-gradient(black, transparent 93%);
   z-index: -2;
@@ -502,17 +502,27 @@ progress {
 .map {
   bottom: 20px;
   right: 20px;
-  width: 124px;
-  height: 124px;
+  width: 128px;
+  height: 128px;
   border-radius: 50%;
-  background: repeating-radial-gradient(#121d40ab 0 18px, #5d77ba66 19px 20px);
-  border: 2px solid #92a6e3aa;
+  background: radial-gradient(circle, #182028cc 0%, #0d1218d9 100%);
+  border: 2px solid #7d8fa688;
+  box-shadow: inset 0 0 14px #00000088;
+  overflow: hidden;
+}
+.map em {
+  position: absolute;
+  border-radius: 50%;
+  width: 4px;
+  height: 4px;
+  background: #dcebff99;
+  transform: translate(-50%, -50%);
 }
 .map i {
   position: absolute;
   border-radius: 50%;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   background: var(--lime);
   transform: translate(-50%, -50%);
   box-shadow: 0 0 8px #acfa50;

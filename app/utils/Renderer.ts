@@ -29,28 +29,26 @@ function tile(size: number, paint: (c: Context) => void) {
 }
 function sprite(color: string) {
   return tile(96, (c) => {
-    const r = 14;
+    const r = 13;
     {
-      const g = c.createRadialGradient(48, 48, 8, 48, 48, 48);
-      g.addColorStop(0, color + "90");
-      g.addColorStop(0.55, color + "25");
+      const g = c.createRadialGradient(48, 48, 4, 48, 48, 48);
+      g.addColorStop(0, color + "cc");
+      g.addColorStop(0.32, color + "66");
+      g.addColorStop(0.68, color + "1e");
       g.addColorStop(1, color + "00");
       c.fillStyle = g;
       c.fillRect(0, 0, 96, 96);
     }
-    const g = c.createRadialGradient(42, 48 - r * 0.44, 1, 48, 48, r);
-    g.addColorStop(0, "#fff");
-    g.addColorStop(0.25, color);
-    g.addColorStop(0.76, color);
-    g.addColorStop(1, "#253053");
+    const g = c.createRadialGradient(44, 48 - r * 0.35, 1, 48, 48, r);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.35, color);
+    g.addColorStop(0.85, color);
+    g.addColorStop(1, color + "bb");
     c.beginPath();
     c.arc(48, 48, r, 0, tau);
     c.fillStyle = g;
     c.fill();
-    c.strokeStyle = color + "a6";
-    c.lineWidth = 2;
-    c.stroke();
-    circle(c, 46, 48 - r * 0.44, r * 0.25, "#ffffff55");
+    circle(c, 45, 48 - r * 0.35, r * 0.28, "#ffffff99");
   });
 }
 export class Renderer {
@@ -214,34 +212,22 @@ export class Renderer {
       halfH = h / 2 / this.zoom + 12;
     c.fillStyle = this.grid;
     c.fillRect(this.x - halfW, this.y - halfH, 2 * halfW, 2 * halfH);
-    if (!busy && this.level.pulse && settings.motion) {
-      c.fillStyle = "#9adfff";
-      for (let i = 0; i < 18; i++) {
-        c.globalAlpha = 0.18 + 0.14 * Math.sin(now * 0.001 + i);
-        const x =
-          this.x +
-          (((i * 151 + 10000 - this.x * 0.22) % w) - w / 2) / this.zoom;
-        const y =
-          this.y + (((i * 73 + 10000 - this.y * 0.22) % h) - h / 2) / this.zoom;
-        c.fillRect(x, y, 1.7, 1.7);
-      }
-      c.globalAlpha = 1;
-    }
     const r = G.MAP_RADIUS;
     if (
       Math.hypot(this.x - r, this.y - r) + Math.hypot(halfW, halfH) >
-      r - 40
+      r - 60
     ) {
       c.beginPath();
       c.rect(this.x - halfW, this.y - halfH, halfW * 2, halfH * 2);
       c.moveTo(2 * r, r);
       c.arc(r, r, r, 0, tau);
-      c.fillStyle = "#450e35aa";
+      c.fillStyle = "#3a050bcc";
       c.fill("evenodd");
       for (const [width, color] of [
-        [18, "#ff375533"],
-        [6, "#ff3369"],
-        [2, "#ffaaa1"],
+        [28, "#ff1f3a28"],
+        [10, "#ff2244aa"],
+        [4, "#ff3b5c"],
+        [1.5, "#ffbcc4"],
       ] as const) {
         c.strokeStyle = color;
         c.lineWidth = width;
@@ -249,33 +235,27 @@ export class Renderer {
         c.arc(r, r, r, 0, tau);
         c.stroke();
       }
-      c.setLineDash([9, 12]);
-      c.lineDashOffset = settings.motion ? -now * 0.025 : 0;
-      c.beginPath();
-      c.arc(r, r, r - 19, 0, tau);
-      c.stroke();
-      c.setLineDash([]);
-      c.lineDashOffset = 0;
     }
     this.visible = 0;
     for (const [, qx, qy, radius, color] of world.food.values()) {
-      const x = qx / 4,
-        y = qy / 4;
-      if (!this.inView(x, y)) continue;
+      const bx = qx / 4,
+        by = qy / 4;
+      if (!this.inView(bx, by)) continue;
       this.visible++;
+      const wobble = settings.motion && this.level.pulse;
+      const x = wobble ? bx + Math.sin(now * 0.0022 + bx * 0.3) * 1.8 : bx;
+      const y = wobble ? by + Math.cos(now * 0.0019 + by * 0.3) * 1.8 : by;
       const size =
         radius *
-        0.1 *
-        (settings.motion && this.level.pulse
-          ? 1 + 0.085 * Math.sin(now * 0.004 + x)
-          : 1);
+        0.115 *
+        (wobble ? 1 + 0.14 * Math.sin(now * 0.0055 + bx * 0.2) : 1);
       if (this.level.glow)
         c.drawImage(
           this.sprites.get(color)!,
-          x - size * 3.5,
-          y - size * 3.5,
-          size * 7,
-          size * 7,
+          x - size * 3.8,
+          y - size * 3.8,
+          size * 7.6,
+          size * 7.6,
         );
       else circle(c, x, y, size, color);
     }
@@ -406,12 +386,14 @@ export class Renderer {
     }
     const neck = body.points[Math.min(2, body.count - 1)];
     const gaze = wrapAngle(pose.direction - Math.atan2(y - neck.y, x - neck.x));
+    const scale = Math.min(1.55, 1 + Math.max(0, pose.length - 50) * 0.002);
     paintSnake(c, body.points, body.count, t.look, pose.direction, {
       time: this.time,
       boost: t.boostLevel,
       detail: this.level.glow,
       shield: t.shield,
       gaze,
+      scale,
       meshSpacing:
         body.count > bodyDetail.maxCurvePoints ||
         this.crowded ||
