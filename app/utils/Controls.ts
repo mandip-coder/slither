@@ -3,6 +3,8 @@ export class Controls {
   private keys = new Set<string>();
   private boostSources = new Set<string>();
   private finger?: number;
+  private boostFinger?: number;
+  private longPressTimer?: number;
   private lastTap = 0;
   private origin = { x: 0, y: 0 };
   private pointer?: { x: number; y: number };
@@ -13,11 +15,19 @@ export class Controls {
     if (active) this.boostSources.add(source);
     else this.boostSources.delete(source);
   }
+  private clearLongPress() {
+    if (this.longPressTimer !== undefined) {
+      clearTimeout(this.longPressTimer);
+      this.longPressTimer = undefined;
+    }
+  }
   reset() {
     this.keys.clear();
     this.boostSources.clear();
+    this.clearLongPress();
     this.pointer = undefined;
     this.finger = undefined;
+    this.boostFinger = undefined;
     this.lastTap = 0;
   }
   constructor(
@@ -33,6 +43,13 @@ export class Controls {
     };
     window.addEventListener("blur", suspend, opt);
     document.addEventListener("visibilitychange", suspend, opt);
+    canvas.addEventListener(
+      "contextmenu",
+      (e) => {
+        if (active()) e.preventDefault();
+      },
+      opt,
+    );
     window.addEventListener(
       "keydown",
       (e) => {
@@ -77,16 +94,31 @@ export class Controls {
     canvas.addEventListener(
       "pointerdown",
       (e) => {
-        if (!active() || e.button !== 0) return;
+        if (!active()) return;
+        if (e.pointerType === "mouse") {
+          if (e.button !== 0 && e.button !== 2) return;
+          canvas.setPointerCapture(e.pointerId);
+          this.setBoost(e.button === 2 ? "rightclick" : "mouse", true);
+          return;
+        }
+        if (e.button !== 0) return;
         canvas.setPointerCapture(e.pointerId);
-        if (e.pointerType === "mouse") this.setBoost("mouse", true);
-        else if (this.finger === undefined) {
+        if (this.finger === undefined) {
           const now = performance.now();
           if (now - this.lastTap < 320) this.setBoost("doubletap", true);
           this.lastTap = now;
           this.finger = e.pointerId;
           this.origin = { x: e.clientX, y: e.clientY };
           this.pointer = undefined;
+          this.clearLongPress();
+          this.longPressTimer = window.setTimeout(() => {
+            this.longPressTimer = undefined;
+            if (active() && this.finger === e.pointerId)
+              this.setBoost("longpress", true);
+          }, 240);
+        } else if (this.boostFinger === undefined) {
+          this.boostFinger = e.pointerId;
+          this.setBoost("secondfinger", true);
         }
       },
       opt,
@@ -100,17 +132,32 @@ export class Controls {
         else if (e.pointerId === this.finger) {
           const dx = e.clientX - this.origin.x,
             dy = e.clientY - this.origin.y;
-          if (Math.hypot(dx, dy) > 6) this.pointer = { x: dx, y: dy };
+          const dist = Math.hypot(dx, dy);
+          if (dist > 14) this.clearLongPress();
+          if (dist > 6) this.pointer = { x: dx, y: dy };
         }
       },
       opt,
     );
     const release = (e: PointerEvent) => {
-      if (e.pointerType === "mouse") this.setBoost("mouse", false);
+      if (e.pointerType === "mouse") {
+        if (e.button === 2) this.setBoost("rightclick", false);
+        else if (e.button === 0) this.setBoost("mouse", false);
+        else {
+          this.setBoost("mouse", false);
+          this.setBoost("rightclick", false);
+        }
+      }
       if (e.pointerId === this.finger) {
+        this.clearLongPress();
+        this.setBoost("longpress", false);
         this.setBoost("doubletap", false);
         this.finger = undefined;
         this.pointer = undefined;
+      }
+      if (e.pointerId === this.boostFinger) {
+        this.setBoost("secondfinger", false);
+        this.boostFinger = undefined;
       }
     };
     canvas.addEventListener("pointerup", release, opt);

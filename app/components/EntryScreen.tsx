@@ -288,10 +288,10 @@ export default function EntryScreen({
       <footer>
         <div className="desktop">
           <Icon name="mouse" /> Move to steer <i />
-          <kbd>Space</kbd> Hold to boost
+          <kbd>Space</kbd> or Right-click to boost
         </div>
         <div className="touch">
-          Drag to steer <i /> Hold <Icon name="boost" /> to boost
+          Drag to steer <i /> Long press to boost
         </div>
       </footer>
       <dialog ref={dialog} aria-labelledby="dialog-title" className="panel">
@@ -316,8 +316,8 @@ export default function EntryScreen({
             </p>
             <p>
               <strong>Steer</strong> with the mouse, arrow keys, WASD or a drag.
-              Hold click, Space or the lightning button to boost. Boost spends
-              length.
+              Hold Space, right-click, left-click, or long press on touch to
+              boost. Boost spends length.
             </p>
             <p>Press Esc or use the exit button to leave a round.</p>
           </div>

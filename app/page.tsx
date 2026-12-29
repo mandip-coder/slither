@@ -149,19 +149,6 @@ export default function GamePage() {
               <Icon name={settings.sound ? "sound" : "mute"} />
             </button>
           </div>
-          <button
-            aria-label="Boost"
-            className="touch turbo"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              game.current?.controls.setBoost("touch", true);
-            }}
-            onLostPointerCapture={() =>
-              game.current?.controls.setBoost("touch", false)
-            }
-          >
-            <Icon name="boost" />
-          </button>
           {view.rank > 0 && <div className="rank">Rank #{view.rank}</div>}
           {view.debug && <pre>{view.debug}</pre>}
         </section>

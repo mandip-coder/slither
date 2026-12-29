@@ -91,7 +91,7 @@ app
     const botTarget =
       process.env.BOT_TARGET && Number.isInteger(rawBots) && rawBots >= 0
         ? Math.min(rawBots, 50)
-        : 12;
+        : 10;
     const rooms = new RoomManager(undefined, undefined, botTarget);
     const game = initializeGameServer(io, rooms);
     const prune = setInterval(() => pruneAttempts(Date.now()), 60000);
