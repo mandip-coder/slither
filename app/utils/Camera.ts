@@ -25,10 +25,11 @@ export class Camera {
   }
   update(p: Display, w: number, h: number, dt: number, motion: boolean) {
     const floor = Math.max(w, h) / (2 * (N.VIEWPORT_RADIUS - 80));
-    // Noticeable slither.io-style auto zoom-out as the snake grows longer.
-    const growth = Math.max(0, p.length - 50);
+    // Noticeable slither.io-style auto zoom-out as the snake's mass and width grow.
+    const mass = p.mass ?? p.length;
+    const growth = Math.max(0, mass - 50);
     const baseZoom = w < 640 ? 1.24 : 1.58;
-    const lengthScale = 1 / Math.pow(1 + growth / 140, 0.42);
+    const lengthScale = 1 / Math.pow(1 + growth / 150, 0.36);
     const target = Math.max(
       floor,
       baseZoom * lengthScale * (p.isBoosting && motion ? CAMERA.boost : 1),

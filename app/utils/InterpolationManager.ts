@@ -8,6 +8,8 @@ import { NETWORK_CONFIG as N } from "../../server/src/config/network.config";
 import {
   advance,
   perSegment,
+  snakeScale,
+  stride,
   wrapAngle,
   type Pose,
 } from "../../server/src/utils/motion";
@@ -18,7 +20,12 @@ import type {
 } from "../../server/src/types/network.types";
 import type { Point } from "../../server/src/types/game.types";
 
-type Sample = Pose & { time: number; steps: number; size: number };
+type Sample = Pose & {
+  time: number;
+  steps: number;
+  size: number;
+  mass: number;
+};
 type Command = InputCommand & { at: number };
 export interface Track {
   id: string;
@@ -36,6 +43,7 @@ export interface Track {
 export type Display = Pose & {
   skip: number;
   size: number;
+  mass: number;
   extension?: Point[];
 };
 function copyPose(s: Sample): Display {
@@ -43,6 +51,7 @@ function copyPose(s: Sample): Display {
     head: { ...s.head },
     direction: s.direction,
     length: s.length,
+    mass: s.mass,
     isBoosting: s.isBoosting,
     skip: 0,
     size: s.size,
@@ -54,10 +63,31 @@ export function interpolate(track: Track, time: number): Display {
   if (samples.length === 1 && time <= last.time) return copyPose(last);
   if (time >= last.time) {
     const result = copyPose(last);
-    const dt = Math.min(time - last.time, N.MAX_EXTRAPOLATION_MS) / 1000;
-    const d = G.SNAKE_SPEED * (last.isBoosting ? G.BOOST_MULTIPLIER : 1) * dt;
-    result.head.x += Math.cos(last.direction) * d;
-    result.head.y += Math.sin(last.direction) * d;
+    const ms = Math.min(time - last.time, N.MAX_EXTRAPOLATION_MS);
+    if (ms <= 0) return result;
+    const prev = samples.length >= 2 ? samples[samples.length - 2] : undefined;
+    const spanSec = prev ? (last.time - prev.time) / 1000 : 0;
+    const maxTurn = G.TURN_SPEED / Math.pow(snakeScale(last.mass), 0.55);
+    const omega =
+      spanSec > 0.001
+        ? Math.max(
+            -maxTurn,
+            Math.min(maxTurn, wrapAngle(last.direction - prev!.direction) / spanSec),
+          )
+        : 0;
+    const speed = G.SNAKE_SPEED * (last.isBoosting ? G.BOOST_MULTIPLIER : 1);
+    const steps = Math.max(1, Math.ceil(ms / G.TICK_INTERVAL));
+    const stepSec = ms / 1000 / steps;
+    const extension: Point[] = [];
+    for (let s = 0; s < steps; s++) {
+      result.direction = wrapAngle(result.direction + omega * stepSec);
+      result.head.x += Math.cos(result.direction) * speed * stepSec;
+      result.head.y += Math.sin(result.direction) * speed * stepSec;
+      extension.push({ ...result.head });
+    }
+    if (extension.length > 1) result.extension = extension;
+    const desired = (last.length - 1) * perSegment + 1;
+    result.size = Math.min(desired, last.size + (speed * (ms / 1000)) / stride);
     return result;
   }
   let i = samples.length - 1;
@@ -81,6 +111,7 @@ export function interpolate(track: Track, time: number): Display {
     head: { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f },
     direction: a.direction + wrapAngle(b.direction - a.direction) * t,
     length: a.length + (b.length - a.length) * t,
+    mass: a.mass + (b.mass - a.mass) * t,
     isBoosting: a.isBoosting ? elapsed < boosted : elapsed >= ticks - boosted,
     size: a.size + (b.size - a.size) * t,
     skip: Math.min(track.trail.length - 1, skip),
@@ -90,6 +121,7 @@ export function interpolate(track: Track, time: number): Display {
 export class InterpolationManager {
   tracks = new Map<string, Track>();
   food = new Map<string, FoodData>();
+  radar: number[] = [];
   frame?: Snapshot;
   received = 0;
   jitter = 0;
@@ -131,7 +163,7 @@ export class InterpolationManager {
   }
   remember(cmd: InputCommand, at: number) {
     this.commands.push({ ...cmd, at });
-    if (this.commands.length > 32) this.commands.shift();
+    if (this.commands.length > 48) this.commands.shift();
   }
   apply(frame: Snapshot, now: number) {
     const prior = this.frame;
@@ -205,6 +237,7 @@ export class InterpolationManager {
         samples: [],
         shield: false,
       });
+    if (frame.radar) this.radar = frame.radar;
     for (const [
       id,
       x,
@@ -215,6 +248,7 @@ export class InterpolationManager {
       shield,
       size,
       coords,
+      mass,
     ] of frame.snakes) {
       const track = this.tracks.get(id);
       if (!track) return "gap";
@@ -249,6 +283,7 @@ export class InterpolationManager {
         head: { x: x / 4, y: y / 4 },
         direction: angle / 10000,
         length: len / 100,
+        mass: (mass ?? len) / 100,
         isBoosting: !!boost,
         time,
         steps,
@@ -301,7 +336,8 @@ export class InterpolationManager {
     );
     const extension: Point[] = [];
     let cmd = this.acknowledged,
-      i = 0;
+      i = 0,
+      arc = 0;
     for (let ms = 0; ms < horizon - 0.0001; ms += G.TICK_INTERVAL) {
       const slice = Math.min(G.TICK_INTERVAL, horizon - ms);
       const at = stamp + ms + slice;
@@ -309,12 +345,15 @@ export class InterpolationManager {
         cmd = this.commands[i++];
       // Unsent pointer changes affect only the current partial step.
       const live = at >= now - 0.001;
+      const px = pose.head.x,
+        py = pose.head.y;
       advance(
         pose,
         live ? this.direction : (cmd?.direction ?? latest.direction),
         live ? this.boost : (cmd?.isBoosting ?? latest.isBoosting),
         slice / G.TICK_INTERVAL,
       );
+      arc += Math.hypot(pose.head.x - px, pose.head.y - py);
       extension.push({ ...pose.head });
     }
     const decay = Math.exp(-age / N.RECOVERY_MS);
@@ -323,11 +362,7 @@ export class InterpolationManager {
     pose.head.x += this.offset.x * decay;
     pose.head.y += this.offset.y * decay;
     pose.direction = wrapAngle(pose.direction + this.offset.angle * decay);
-    const distance = Math.hypot(
-      pose.head.x - latest.head.x,
-      pose.head.y - latest.head.y,
-    );
-    if (extension.length > 1 && distance > 8) {
+    if (extension.length > 1 && arc > 1) {
       for (let k = 0; k < extension.length; k++) {
         const weight = (decay * (k + 1)) / extension.length;
         extension[k].x += this.offset.x * weight;
@@ -336,11 +371,9 @@ export class InterpolationManager {
       pose.extension = extension;
     }
     // Growth holds the physical tail until enough history has accrued.
+    // Accumulating true arc distance prevents tail rubberbanding on sharp turns.
     const desired = (pose.length - 1) * perSegment + 1;
-    pose.size = Math.min(
-      desired,
-      latest.size + distance / (G.SNAKE_SPEED / G.TICK_RATE),
-    );
+    pose.size = Math.min(desired, latest.size + arc / stride);
     return pose;
   }
 }

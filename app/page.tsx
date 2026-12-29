@@ -7,6 +7,7 @@ import { defaults, qualities, type Settings } from "./utils/settings";
 
 export default function GamePage() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const minimap = useRef<HTMLCanvasElement>(null);
   const game = useRef<GameClient | null>(null);
   const [view, setView] = useState(initial);
   const [settings, setSettings] = useState(defaults);
@@ -54,6 +55,9 @@ export default function GamePage() {
     } catch {}
   }
   const live = view.status === "playing" || view.status === "dead";
+  useEffect(() => {
+    game.current?.setMinimap(live ? minimap.current : null);
+  }, [live]);
   return (
     <main
       onClickCapture={(e) => {
@@ -84,7 +88,7 @@ export default function GamePage() {
               {view.score} <small>PTS</small>
             </strong>
             <div>
-              Length {view.length} · {view.kills} KO
+              Mass {view.length} · {view.kills} KO
             </div>
             <span>
               <Icon name="signal" />
@@ -106,21 +110,11 @@ export default function GamePage() {
               </div>
             ))}
           </div>
-          <div className="map" aria-label="Your position in the arena">
-            {Array.from(
-              { length: Math.floor(view.radar.length / 2) },
-              (_, idx) => (
-                <em
-                  key={idx}
-                  style={{
-                    left: view.radar[idx * 2] + "%",
-                    top: view.radar[idx * 2 + 1] + "%",
-                  }}
-                />
-              ),
-            )}
-            <i style={{ left: view.x + "%", top: view.y + "%" }} />
-          </div>
+          <canvas
+            className="map"
+            aria-label="Arena radar minimap"
+            ref={minimap}
+          />
           <div className={view.boost ? "boost-status active" : "boost-status"}>
             {view.shield
               ? "Spawn shield"

@@ -66,6 +66,7 @@ export class DeltaCompressor {
         +s.protected,
         s.trail.length,
         points,
+        Math.round(s.mass * 100),
       ];
       frame.snakes.push(motion);
       next.set(s.id, s.distanceSteps);
@@ -104,14 +105,28 @@ export class DeltaCompressor {
       frame.leaderboard = board;
       this.board = board;
     }
-    if (frame.base === null || state.currentTick % 4 === 0) {
+    if (frame.base === null || state.currentTick % 3 === 0) {
+      const leaderId = board[0]?.playerId;
       const radar: number[] = [];
       for (const s of state.snakes.values()) {
         if (!s.isAlive || s.id === local.id) continue;
-        radar.push(
-          Math.round((s.head.x / state.worldSize.width) * 100),
-          Math.round((s.head.y / state.worldSize.height) * 100),
+        const nx = Math.max(
+          0,
+          Math.min(255, Math.round((s.head.x / state.worldSize.width) * 255)),
         );
+        const ny = Math.max(
+          0,
+          Math.min(255, Math.round((s.head.y / state.worldSize.height) * 255)),
+        );
+        const tier =
+          s.playerId === leaderId
+            ? 3
+            : s.mass >= 400
+              ? 2
+              : s.mass >= 140
+                ? 1
+                : 0;
+        radar.push(nx, ny, tier);
       }
       frame.radar = radar;
     }

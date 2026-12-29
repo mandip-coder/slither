@@ -51,7 +51,7 @@ export class BodyPath {
       y += dy * t;
       travel = end;
     }
-    if (travel - (next - spacing) > 0.05) this.push(x, y);
+    if (travel - (next - spacing) > 0.0001) this.push(x, y);
     this.length = travel;
     return this;
   }

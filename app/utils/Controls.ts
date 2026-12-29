@@ -119,7 +119,7 @@ export class Controls {
     if (!x && !y && this.pointer) {
       x = this.pointer.x - (this.finger === undefined ? screen.x : 0);
       y = this.pointer.y - (this.finger === undefined ? screen.y : 0);
-      if (Math.hypot(x, y) < 5) return fallback;
+      if (Math.hypot(x, y) < 10) return fallback;
     }
     return x || y ? Math.atan2(y, x) : fallback;
   }

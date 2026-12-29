@@ -1,4 +1,4 @@
-import { perSegment } from "../utils/motion";
+import { perSegment, snakeScale } from "../utils/motion";
 import { GameState } from "../core/GameState";
 import { ISystem } from "../types/game.types";
 import { Food } from "../entities/Food";
@@ -75,14 +75,15 @@ export class FoodSystem implements ISystem {
    */
   private applyMagnetEffect(gameState: GameState, deltaTime: number): void {
     const { snakes } = gameState;
-    const magnetRadius = GAME_CONFIG.MAGNET_RADIUS;
-    const magnetRadiusSq = magnetRadius * magnetRadius;
+    const baseMagnet = GAME_CONFIG.MAGNET_RADIUS;
     const pulled = new Set<string>();
 
     for (const snake of snakes.values()) {
       if (!snake.isAlive) continue;
 
       const head = snake.head;
+      const magnetRadius = baseMagnet * (0.7 + 0.3 * snakeScale(snake.mass));
+      const magnetRadiusSq = magnetRadius * magnetRadius;
 
       // Query spatial grid for potential food items
       const nearbyFood = this.spatialGrid.getFoodInRadius(head, magnetRadius);
@@ -120,7 +121,7 @@ export class FoodSystem implements ISystem {
 
   /**
    * Convert dead snakes into food items
-   * Each segment becomes a food item
+   * Each segment becomes a glowing food orb scaled by snake mass
    */
   private processDeadSnakes(state: GameState) {
     for (const snake of state.snakes.values()) {
@@ -130,10 +131,12 @@ export class FoodSystem implements ISystem {
         player.result = {
           score: player.score,
           kills: player.kills,
-          length: Math.floor(snake.length),
+          length: Math.floor(snake.mass),
           seconds: Math.floor(snake.ticks / GAME_CONFIG.TICK_RATE),
           killer: snake.killer,
         };
+      const scale = snakeScale(snake.mass);
+      const jitter = 6 * scale;
       for (
         let i = snake.trail.length - 1;
         i >= 0 && state.food.size < GAME_CONFIG.FOOD_LIMIT;
@@ -147,14 +150,17 @@ export class FoodSystem implements ISystem {
         )
           continue;
         const radius = randomFloat(
-          GAME_CONFIG.FOOD_MIN_SIZE + 2,
-          GAME_CONFIG.FOOD_MAX_SIZE + 4,
+          (GAME_CONFIG.FOOD_MIN_SIZE + 2) * (0.75 + 0.25 * scale),
+          (GAME_CONFIG.FOOD_MAX_SIZE + 4) * (0.75 + 0.25 * scale),
         );
         const drop = new Food(
           state.nextId(),
-          point,
-          Math.floor(radius * 0.5),
-          radius,
+          {
+            x: point.x + randomFloat(-jitter, jitter),
+            y: point.y + randomFloat(-jitter, jitter),
+          },
+          Math.max(1, Math.floor(radius * 0.55)),
+          Math.min(16, radius),
           randomElement(GAME_CONFIG.FOOD_COLORS),
         );
         state.addFood(drop);

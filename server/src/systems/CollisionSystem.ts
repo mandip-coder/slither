@@ -3,7 +3,12 @@ import type { Snake } from "../entities/Snake";
 import { SpatialGrid } from "./SpatialGrid";
 import { distanceSquared, distanceToSegmentSquared } from "../utils/math";
 import { GAME_CONFIG as G } from "../config/game.config";
-import { perSegment, stride } from "../utils/motion";
+import {
+  MAX_SNAKE_SCALE,
+  perSegment,
+  snakeScale,
+  stride,
+} from "../utils/motion";
 
 export class CollisionSystem {
   name = "CollisionSystem";
@@ -14,12 +19,11 @@ export class CollisionSystem {
     const hits = new Map<Snake, Snake>();
     for (const snake of state.snakes.values()) {
       if (!snake.isAlive || snake.protected) continue;
-      for (const other of this.grid.getSnakesInRadius(
-        snake.head,
-        2 * G.HEAD_RADIUS,
-      )) {
+      const headR = G.HEAD_RADIUS * snakeScale(snake.mass);
+      const queryR = headR + G.HEAD_RADIUS * MAX_SNAKE_SCALE;
+      for (const other of this.grid.getSnakesInRadius(snake.head, queryR)) {
         if (other === snake || other.protected) continue;
-        if (this.hits(snake, other)) {
+        if (this.hits(snake, other, headR)) {
           hits.set(snake, other);
           break;
         }
@@ -35,12 +39,13 @@ export class CollisionSystem {
     }
     for (const snake of state.snakes.values()) {
       if (!snake.isAlive) continue;
+      const headR = G.HEAD_RADIUS * snakeScale(snake.mass);
       const reach =
-        G.HEAD_RADIUS + G.FOOD_MAX_SIZE + 4 + stride * G.BOOST_MULTIPLIER;
+        headR + G.FOOD_MAX_SIZE + 4 + stride * G.BOOST_MULTIPLIER;
       for (const item of this.grid.getFoodInRadius(snake.head, reach)) {
         if (
           distanceToSegmentSquared(item.position, snake.previous, snake.head) >
-          (G.HEAD_RADIUS + item.radius) ** 2
+          (headR + item.radius) ** 2
         )
           continue;
         state.removeFood(item.id);
@@ -52,9 +57,15 @@ export class CollisionSystem {
       }
     }
   }
-  private hits(snake: Snake, other: Snake) {
-    if (distanceSquared(snake.head, other.head) <= (2 * G.HEAD_RADIUS) ** 2)
+  private hits(snake: Snake, other: Snake, headR: number) {
+    const otherScale = snakeScale(other.mass);
+    const otherHeadR = G.HEAD_RADIUS * otherScale;
+    if (
+      distanceSquared(snake.head, other.head) <=
+      (headR + otherHeadR) ** 2
+    )
       return true;
+    const bodyHitSq = (headR + G.SEGMENT_RADIUS * otherScale) ** 2;
     const trail = other.trail;
     for (let i = trail.length - 1; i > 0; i -= perSegment) {
       if (
@@ -62,8 +73,7 @@ export class CollisionSystem {
           snake.head,
           trail[i],
           trail[Math.max(0, i - perSegment)],
-        ) <=
-        (G.HEAD_RADIUS + G.SEGMENT_RADIUS) ** 2
+        ) <= bodyHitSq
       )
         return true;
     }

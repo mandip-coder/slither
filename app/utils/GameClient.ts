@@ -33,9 +33,6 @@ export interface View {
   boost: boolean;
   shield: boolean;
   playerId: string;
-  x: number;
-  y: number;
-  radar: number[];
   debug: string;
 }
 export const initial: View = {
@@ -52,9 +49,6 @@ export const initial: View = {
   boost: false,
   shield: false,
   playerId: "",
-  x: 50,
-  y: 50,
-  radar: [],
   debug: "",
 };
 export class GameClient {
@@ -191,6 +185,9 @@ export class GameClient {
     this.view = { ...this.view, ...v };
     this.update(this.view);
   }
+  setMinimap(canvas: HTMLCanvasElement | null) {
+    this.renderer.setMinimap(canvas);
+  }
   configure(value: Settings) {
     this.settings = value;
     this.audio.configure(value);
@@ -240,7 +237,6 @@ export class GameClient {
     }
     if (frame.leaderboard)
       this.view = { ...this.view, board: frame.leaderboard };
-    if (frame.radar) this.view = { ...this.view, radar: frame.radar };
     if (first) {
       clearTimeout(this.timeout);
       this.renderer.reset(now);
@@ -282,8 +278,7 @@ export class GameClient {
       isBoosting: world.boost,
     };
     world.remember(cmd, now);
-    if (changed) this.socket.emit("input", cmd);
-    else this.socket.volatile.emit("input", cmd);
+    this.socket.emit("input", cmd);
     this.sentAt = now;
     this.lastDir = cmd.direction;
     this.lastBoost = cmd.isBoosting;
@@ -317,11 +312,9 @@ export class GameClient {
         kills,
         count,
         rank,
-        length: Math.floor(p.length),
+        length: Math.floor(p.mass ?? p.length),
         boost: p.isBoosting,
         shield: world.local.shield,
-        x: (p.head.x / G.WORLD_WIDTH) * 100,
-        y: (p.head.y / G.WORLD_HEIGHT) * 100,
       });
       this.lastHud = now;
     }

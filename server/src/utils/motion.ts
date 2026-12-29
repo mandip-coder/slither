@@ -5,10 +5,16 @@ export interface Pose {
   head: Point;
   direction: number;
   length: number;
+  mass?: number;
   isBoosting: boolean;
 }
 export const stride = G.SNAKE_SPEED / G.TICK_RATE;
 export const perSegment = G.SEGMENT_SPACING / stride;
+export const MAX_SNAKE_SCALE = 3.0;
+export function snakeScale(mass: number) {
+  if (mass <= 50) return Math.max(0.78, 1 - (50 - mass) * 0.0055);
+  return Math.min(MAX_SNAKE_SCALE, 1 + 0.58 * Math.log1p((mass - 50) / 68));
+}
 export function wrapAngle(angle: number) {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
@@ -20,14 +26,23 @@ export function advance(
   fraction = 1,
 ) {
   const seconds = fraction / G.TICK_RATE;
-  const turn = G.TURN_SPEED * seconds;
+  const scale = snakeScale(pose.mass ?? pose.length);
+  const turn = (G.TURN_SPEED / Math.pow(Math.max(1, scale), 0.55)) * seconds;
   const diff = wrapAngle(target - pose.direction);
   pose.direction = wrapAngle(
     pose.direction + Math.max(-turn, Math.min(turn, diff)),
   );
   pose.isBoosting = boost && pose.length > G.MIN_LENGTH;
-  if (pose.isBoosting)
-    pose.length = Math.max(G.MIN_LENGTH, pose.length - G.BOOST_COST * seconds);
+  if (pose.isBoosting) {
+    const cost = G.BOOST_COST * seconds;
+    if (pose.mass !== undefined) {
+      pose.mass = Math.max(G.MIN_LENGTH, pose.mass - cost);
+      if (pose.mass < G.MAX_LENGTH)
+        pose.length = Math.min(pose.length, pose.mass);
+    } else {
+      pose.length = Math.max(G.MIN_LENGTH, pose.length - cost);
+    }
+  }
   const distance =
     G.SNAKE_SPEED * seconds * (pose.isBoosting ? G.BOOST_MULTIPLIER : 1);
   pose.head.x += Math.cos(pose.direction) * distance;

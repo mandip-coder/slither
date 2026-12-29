@@ -1,5 +1,5 @@
 import { paintSnake } from "./SnakePainter";
-import { wrapAngle } from "../../server/src/utils/motion";
+import { snakeScale, wrapAngle } from "../../server/src/utils/motion";
 import { GAME_CONFIG as G } from "../../server/src/config/game.config";
 import { Camera } from "./Camera";
 import { BodyPath } from "./BodyPath";
@@ -53,6 +53,11 @@ function sprite(color: string) {
 }
 export class Renderer {
   private ctx: Context;
+  private minimap: HTMLCanvasElement | null = null;
+  private minimapCtx: Context | null = null;
+  private vignette?: HTMLCanvasElement;
+  private vigW = 0;
+  private vigH = 0;
   private quality = new AdaptiveQuality(
     matchMedia("(pointer: coarse)").matches,
   );
@@ -70,6 +75,10 @@ export class Renderer {
   remoteJump = 0;
   get cameraError() {
     return this.camera.error;
+  }
+  setMinimap(canvas: HTMLCanvasElement | null) {
+    this.minimap = canvas;
+    this.minimapCtx = canvas ? canvas.getContext("2d") : null;
   }
   private shake = 0;
   private born = 0;
@@ -313,6 +322,26 @@ export class Renderer {
       }
     }
     this.particles.draw(c, dt);
+    if (!debug) {
+      if (!this.vignette || this.vigW !== w || this.vigH !== h) {
+        this.vigW = w;
+        this.vigH = h;
+        const vcv = (this.vignette = document.createElement("canvas"));
+        vcv.width = 256;
+        vcv.height = 256;
+        const vc = vcv.getContext("2d")!;
+        const vg = vc.createRadialGradient(128, 128, 72, 128, 128, 178);
+        vg.addColorStop(0, "rgba(0,0,0,0)");
+        vg.addColorStop(1, "rgba(0,0,0,0.44)");
+        vc.fillStyle = vg;
+        vc.fillRect(0, 0, 256, 256);
+      }
+      c.save();
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.drawImage(this.vignette, 0, 0, w, h);
+      c.restore();
+    }
+    this.drawMinimap(world, pose, now, dpr);
     if (debug) {
       const step = PERFORMANCE_CONFIG.SPATIAL_GRID_CELL_SIZE;
       c.lineWidth = 1;
@@ -336,10 +365,134 @@ export class Renderer {
       c.strokeRect(this.x - 4, this.y - 4, 8, 8);
     }
   }
+  private drawMinimap(
+    world: InterpolationManager,
+    pose: Display,
+    now: number,
+    dpr: number,
+  ) {
+    const cv = this.minimap;
+    const mc = this.minimapCtx;
+    if (!cv || !mc) return;
+    const size = cv.clientWidth || 136;
+    const px = Math.round(size * dpr);
+    if (cv.width !== px || cv.height !== px) cv.width = cv.height = px;
+    mc.setTransform(dpr, 0, 0, dpr, 0, 0);
+    mc.clearRect(0, 0, size, size);
+
+    const c = size / 2;
+    const rad = c - 4;
+
+    // Circular radar background & concentric range rings.
+    mc.save();
+    mc.beginPath();
+    mc.arc(c, c, rad, 0, tau);
+    mc.clip();
+
+    const bg = mc.createRadialGradient(c, c, 4, c, c, rad);
+    bg.addColorStop(0, "rgba(22, 30, 42, 0.88)");
+    bg.addColorStop(0.82, "rgba(13, 18, 26, 0.92)");
+    bg.addColorStop(1, "rgba(58, 12, 20, 0.92)");
+    mc.fillStyle = bg;
+    mc.fillRect(0, 0, size, size);
+
+    // Radar sector rings & N/S/E/W crosshairs.
+    mc.strokeStyle = "rgba(135, 165, 205, 0.16)";
+    mc.lineWidth = 1;
+    for (const f of [0.35, 0.7]) {
+      mc.beginPath();
+      mc.arc(c, c, rad * f, 0, tau);
+      mc.stroke();
+    }
+    mc.beginPath();
+    mc.moveTo(c, c - rad);
+    mc.lineTo(c, c + rad);
+    mc.moveTo(c - rad, c);
+    mc.lineTo(c + rad, c);
+    mc.stroke();
+
+    // Subtle visible viewport FOV circle around local camera.
+    const camNx = ((this.x - G.MAP_RADIUS) / G.MAP_RADIUS) * (rad - 3);
+    const camNy = ((this.y - G.MAP_RADIUS) / G.MAP_RADIUS) * (rad - 3);
+    const fovR = Math.max(
+      4,
+      (Math.max(this.w, this.h) / (2 * this.zoom * G.MAP_RADIUS)) * (rad - 3),
+    );
+    mc.strokeStyle = "rgba(172, 250, 80, 0.22)";
+    mc.lineWidth = 1;
+    mc.beginPath();
+    mc.arc(c + camNx, c + camNy, fovR, 0, tau);
+    mc.stroke();
+
+    // Rival snakes (tiered by size & #1 leader).
+    const radar = world.radar;
+    for (let i = 0; i + 2 < radar.length; i += 3) {
+      let rx = (radar[i] / 255) * 2 - 1;
+      let ry = (radar[i + 1] / 255) * 2 - 1;
+      const dist = Math.hypot(rx, ry);
+      if (dist > 0.96) {
+        rx = (rx / dist) * 0.96;
+        ry = (ry / dist) * 0.96;
+      }
+      const pxX = c + rx * (rad - 3);
+      const pxY = c + ry * (rad - 3);
+      const tier = radar[i + 2];
+      if (tier === 3) {
+        const pulse = 5.5 + Math.sin(now * 0.008) * 1.2;
+        mc.strokeStyle = "rgba(255, 215, 72, 0.7)";
+        mc.lineWidth = 1.4;
+        mc.beginPath();
+        mc.arc(pxX, pxY, pulse, 0, tau);
+        mc.stroke();
+        circle(mc, pxX, pxY, 3.2, "#ffd84d");
+      } else if (tier === 2) {
+        circle(mc, pxX, pxY, 2.7, "#ff9d42");
+      } else if (tier === 1) {
+        circle(mc, pxX, pxY, 2.1, "#94dcff");
+      } else {
+        circle(mc, pxX, pxY, 1.5, "rgba(218, 232, 250, 0.65)");
+      }
+    }
+
+    // Local player live position + crisp directional chevron.
+    let lx = (pose.head.x - G.MAP_RADIUS) / G.MAP_RADIUS;
+    let ly = (pose.head.y - G.MAP_RADIUS) / G.MAP_RADIUS;
+    const lDist = Math.hypot(lx, ly);
+    if (lDist > 0.96) {
+      lx = (lx / lDist) * 0.96;
+      ly = (ly / lDist) * 0.96;
+    }
+    const meX = c + lx * (rad - 3);
+    const meY = c + ly * (rad - 3);
+    circle(mc, meX, meY, 6, "rgba(180, 250, 64, 0.25)");
+    mc.save();
+    mc.translate(meX, meY);
+    mc.rotate(pose.direction);
+    mc.fillStyle = "#b4fa40";
+    mc.strokeStyle = "#08121a";
+    mc.lineWidth = 1.2;
+    mc.beginPath();
+    mc.moveTo(5.6, 0);
+    mc.lineTo(-3.8, -3.5);
+    mc.lineTo(-2.1, 0);
+    mc.lineTo(-3.8, 3.5);
+    mc.closePath();
+    mc.fill();
+    mc.stroke();
+    mc.restore();
+    mc.restore();
+
+    // Outer radar bezel.
+    mc.strokeStyle = "rgba(145, 168, 200, 0.55)";
+    mc.lineWidth = 1.8;
+    mc.beginPath();
+    mc.arc(c, c, rad, 0, tau);
+    mc.stroke();
+  }
   private inView(x: number, y: number) {
     return (
-      Math.abs(x - this.x) * this.zoom < this.w / 2 + 65 &&
-      Math.abs(y - this.y) * this.zoom < this.h / 2 + 65
+      Math.abs(x - this.x) * this.zoom < this.w / 2 + 120 &&
+      Math.abs(y - this.y) * this.zoom < this.h / 2 + 120
     );
   }
   private time = 0;
@@ -368,6 +521,7 @@ export class Renderer {
     )
       return;
     this.visible++;
+    const scale = snakeScale(pose.mass ?? pose.length);
     const body = this.body.build(
       t,
       pose,
@@ -391,7 +545,6 @@ export class Renderer {
     }
     const neck = body.points[Math.min(2, body.count - 1)];
     const gaze = wrapAngle(pose.direction - Math.atan2(y - neck.y, x - neck.x));
-    const scale = Math.min(1.55, 1 + Math.max(0, pose.length - 50) * 0.002);
     paintSnake(c, body.points, body.count, t.look, pose.direction, {
       time: this.time,
       boost: t.boostLevel,
@@ -399,22 +552,17 @@ export class Renderer {
       shield: t.shield,
       gaze,
       scale,
-      meshSpacing:
-        body.count > bodyDetail.maxCurvePoints ||
-        this.crowded ||
-        !this.level.glow
-          ? body.spacing
-          : undefined,
     });
     if (!local && this.inView(x, y)) {
+      const labelY = y - (G.HEAD_RADIUS * scale + 10);
       c.fillStyle = "#fff";
       c.textAlign = "center";
       c.font = '800 11px "Nunito Variable",sans-serif';
-      c.strokeStyle = "#09132c";
-      c.lineWidth = 2.5;
+      c.strokeStyle = "#080c12";
+      c.lineWidth = 2.6;
       c.lineJoin = "round";
-      c.strokeText(t.name, x, y - 20);
-      c.fillText(t.name, x, y - 20);
+      c.strokeText(t.name, x, labelY);
+      c.fillText(t.name, x, labelY);
     }
     if (debug) {
       if (local) this.spacingError = body.spacingError();
@@ -423,7 +571,7 @@ export class Renderer {
       c.beginPath();
       for (let i = 0; i < body.count; i += 2) {
         const p = body.points[i],
-          r = i === 0 ? G.HEAD_RADIUS : G.SEGMENT_RADIUS;
+          r = (i === 0 ? G.HEAD_RADIUS : G.SEGMENT_RADIUS) * scale;
         c.moveTo(p.x + r, p.y);
         c.arc(p.x, p.y, r, 0, tau);
       }

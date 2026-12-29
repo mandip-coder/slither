@@ -19,6 +19,7 @@ import {
 } from "../server/dist/utils/validation.js";
 import { StateBroadcaster } from "../server/dist/network/StateBroadcaster.js";
 import { DeltaCompressor } from "../server/dist/network/DeltaCompressor.js";
+import { snakeScale } from "../server/dist/utils/motion.js";
 import {
   InterpolationManager,
   interpolate,
@@ -351,4 +352,33 @@ test("self crossing stays legal and trail memory is bounded through a long turn"
   assert.equal(s.isAlive, true);
   assert.ok(s.trail.length <= 2995);
   assert.ok(s.trail.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+});
+test("snake mass scales body girth and authoritative collision radius", () => {
+  assert.equal(snakeScale(50), 1);
+  assert.ok(snakeScale(250) > 1.5);
+  assert.ok(snakeScale(1000) > 2.4);
+  const { room, state, s, add } = setup();
+  s.grow(950);
+  assert.equal(s.length, 500);
+  assert.equal(s.mass, 1000);
+  // Segment radius at mass 1000 is ~2.5x * 8 = ~20, plus baby head 10 => ~30 reach.
+  const b = add("b", 1900, 2124, -Math.PI / 2);
+  b.ticks = s.ticks = 180;
+  room.tick();
+  assert.equal(state.players.get("b").snakeId, null);
+  assert.equal(state.players.get("a").kills, 1);
+});
+test("bot-enabled room spawns live bots with preserved scores and radar data", () => {
+  const state = new GameState(),
+    room = new GameLoop(state, 6),
+    cursor = new DeltaCompressor();
+  const p = new Player("h", "h", "Human");
+  const s = new Snake("h", "h", "Human", { x: 2500, y: 2500 }, 0, "ice");
+  state.addPlayer(p);
+  state.addSnake(s);
+  for (let i = 0; i < 100; i++) room.tick();
+  assert.ok(state.snakes.size >= 4);
+  const f = cursor.build(room, p, s);
+  assert.ok(Array.isArray(f.radar) && f.radar.length >= 9);
+  assert.ok(room.getScoreSystem().getLeaderboard().length >= 2);
 });

@@ -39,6 +39,7 @@ export type Motion = [
   shield: number,
   trailSize: number,
   points: number[],
+  mass?: number,
 ];
 export type Identity = [
   id: string,

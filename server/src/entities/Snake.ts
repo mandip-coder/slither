@@ -8,6 +8,7 @@ export class Snake {
   previous: Point;
   targetDirection: number;
   length: number = G.INITIAL_SNAKE_LENGTH;
+  mass: number = G.INITIAL_SNAKE_LENGTH;
   isAlive = true;
   isBoosting = false;
   wantsBoost = false;
@@ -57,6 +58,7 @@ export class Snake {
       this.trail.splice(0, this.trail.length - limit);
   }
   grow(amount = 1) {
+    this.mass = Math.min(G.MAX_MASS, this.mass + amount);
     this.length = Math.min(G.MAX_LENGTH, this.length + amount);
   }
   die(killer: string | null = null) {

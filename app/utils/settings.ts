@@ -25,7 +25,7 @@ export const bodyDetail = {
   busyParticles: 24,
 };
 export const levels = [
-  { dpr: 1, particles: 20, glow: false, pulse: false },
+  { dpr: 1, particles: 20, glow: true, pulse: false },
   { dpr: 1.25, particles: 50, glow: true, pulse: false },
   { dpr: 1.75, particles: 110, glow: true, pulse: true },
   { dpr: 2.5, particles: 200, glow: true, pulse: true },
@@ -52,7 +52,7 @@ export class AdaptiveQuality {
     }
     if (this.elapsed > 3000) {
       const avg = this.elapsed / this.frames;
-      if (avg > 21 && this.auto > 0) {
+      if (avg > 26 && this.auto > 0) {
         this.ceiling = --this.auto;
         this.good = 0;
       } else if (avg < 17.7 && this.auto < this.ceiling) {
