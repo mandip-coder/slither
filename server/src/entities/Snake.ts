@@ -28,17 +28,34 @@ export class Snake {
     public direction: number,
     public skinId: string,
     public readonly custom?: Custom,
+    initialMass: number = G.INITIAL_SNAKE_LENGTH,
   ) {
     this.head = { ...position };
     this.previous = { ...position };
     this.direction = wrapAngle(direction);
     this.targetDirection = this.direction;
-    for (let i = (this.length - 1) * perSegment; i >= 0; i--) {
-      this.trail.push({
-        x: position.x - i * stride * Math.cos(direction),
-        y: position.y - i * stride * Math.sin(direction),
-      });
+    this.mass = Math.min(G.MAX_MASS, Math.max(G.MIN_LENGTH, initialMass));
+    this.length = Math.min(G.MAX_LENGTH, this.mass);
+    const steps = Math.round((this.length - 1) * perSegment);
+    const reversed: Point[] = [{ x: position.x, y: position.y }];
+    let bx = position.x;
+    let by = position.y;
+    let backDir = wrapAngle(this.direction + Math.PI);
+    const cx = G.WORLD_WIDTH / 2;
+    const cy = G.WORLD_HEIGHT / 2;
+    const safeR = G.MAP_RADIUS - 120;
+    for (let i = 1; i <= steps; i++) {
+      const distC = Math.hypot(bx - cx, by - cy);
+      if (distC > safeR) {
+        const toCenter = Math.atan2(cy - by, cx - bx);
+        const diff = wrapAngle(toCenter - backDir);
+        backDir = wrapAngle(backDir + Math.max(-0.08, Math.min(0.08, diff)));
+      }
+      bx += stride * Math.cos(backDir);
+      by += stride * Math.sin(backDir);
+      reversed.push({ x: bx, y: by });
     }
+    this.trail = reversed.reverse();
   }
   get protected() {
     return this.ticks < G.SHIELD_TICKS || this.bonusShieldTicks > 0;

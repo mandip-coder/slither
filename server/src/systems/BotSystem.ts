@@ -143,6 +143,14 @@ export class BotSystem implements ISystem {
     const skin = randomElement(SKINS);
     const player = new Player(playerId, "bot:" + playerId, name);
     const dir = randomAngle();
+    // Realistic slither.io size ecosystem: small agile snakes and medium hunters.
+    const roll = Math.random();
+    const extraMass =
+      roll < 0.5
+        ? Math.floor(Math.random() * 40)
+        : roll < 0.85
+          ? 60 + Math.floor(Math.random() * 90)
+          : 150 + Math.floor(Math.random() * 120);
     const snake = new Snake(
       state.nextId(),
       playerId,
@@ -150,16 +158,9 @@ export class BotSystem implements ISystem {
       botSpawn(state),
       dir,
       skin.id,
+      undefined,
+      G.INITIAL_SNAKE_LENGTH + extraMass,
     );
-    // Realistic slither.io size ecosystem: small agile snakes, medium hunters, and thick bosses.
-    const roll = Math.random();
-    const extraMass =
-      roll < 0.42
-        ? Math.floor(Math.random() * 45)
-        : roll < 0.8
-          ? 110 + Math.floor(Math.random() * 190)
-          : 420 + Math.floor(Math.random() * 680);
-    if (extraMass > 0) snake.grow(extraMass);
     state.addPlayer(player);
     state.addSnake(snake);
     if (extraMass > 0) player.addScore(extraMass * G.POINTS_PER_FOOD);
