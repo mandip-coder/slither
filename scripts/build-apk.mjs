@@ -1,4 +1,6 @@
-// Builds the Android app as dist/coil-rush.apk.
+// Builds the Android app as downloads/coilrush.apk, the copy kept in git
+// for the public download link. Raise versionCode in android/app/build.gradle
+// for each release so phones install it as an update.
 // Run `npm run build:mobile -- <server-url>` first.
 // Uses JAVA_HOME if set, else the newest JDK 21+ found in ~/.jdks.
 import { execSync } from "node:child_process";
@@ -26,10 +28,9 @@ const gradle = resolve(
   process.platform === "win32" ? "gradlew.bat" : "gradlew",
 );
 execSync(`"${gradle}" assembleDebug`, { cwd: "android", stdio: "inherit", env });
-// Keep a copy where it is easy to find and share.
-mkdirSync("dist", { recursive: true });
+mkdirSync("downloads", { recursive: true });
 copyFileSync(
-  "android/app/build/outputs/apk/debug/coil-rush.apk",
-  "dist/coil-rush.apk",
+  "android/app/build/outputs/apk/debug/coilrush.apk",
+  "downloads/coilrush.apk",
 );
-console.log("\nAPK: dist/coil-rush.apk");
+console.log("\nAPK: downloads/coilrush.apk");

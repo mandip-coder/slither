@@ -16,9 +16,12 @@ const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 const attempts = new Map();
 // Origins allowed besides the site itself. The Android app (Capacitor) loads
-// its bundled page from http://localhost. Override with a comma-separated
+// its bundled page from https://localhost, or http://localhost in a LAN test
+// build (see capacitor.config.ts). Override with a comma-separated
 // APP_ORIGINS, or set it to an empty string to accept no app.
-const appOrigins = (process.env.APP_ORIGINS ?? "http://localhost")
+const appOrigins = (
+  process.env.APP_ORIGINS ?? "https://localhost,http://localhost"
+)
   .split(",")
   .map((v) => v.trim())
   .filter(Boolean);

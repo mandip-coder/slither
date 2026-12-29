@@ -4,7 +4,7 @@ android {
     // Name the APK after the game instead of app-debug.apk.
     applicationVariants.all { variant ->
         variant.outputs.all {
-            outputFileName = "coil-rush.apk"
+            outputFileName = "coilrush.apk"
         }
     }
     namespace = "com.coilrush.game"
@@ -13,8 +13,8 @@ android {
         applicationId "com.coilrush.game"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
