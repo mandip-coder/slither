@@ -637,29 +637,32 @@ progress {
 }
 @media (max-height: 735px) {
   nav {
-    padding: 12px 20px 0;
+    padding: 10px 20px 0;
   }
   .center {
-    padding: 4px 0;
+    padding: 2px 0;
   }
   h1 {
-    font-size: min(15vw, 85px);
-    margin-bottom: 22px;
+    font-size: min(14vw, 72px);
+    margin-bottom: 12px;
   }
   .panel {
-    padding-top: 18px;
-    padding-bottom: 23px;
+    padding-top: 14px;
+    padding-bottom: 16px;
   }
   .field {
-    margin-bottom: 14px;
-    height: 50px;
+    margin-bottom: 10px;
+    height: 46px;
   }
-
+  .results {
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+  }
   footer {
-    padding-bottom: 12px;
+    padding: 6px 0 10px;
   }
   .connection {
-    margin-top: 18px;
+    margin-top: 10px;
   }
 }
 @media (max-width: 365px) {

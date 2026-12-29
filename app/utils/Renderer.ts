@@ -109,42 +109,47 @@ export class Renderer {
   screen = { x: 0, y: 0 };
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d", { alpha: false })!;
-    // Seamless rhombus lattice with small guide stars at fixed world positions.
-    const grid = tile(384, (c) => {
-      const wash = c.createRadialGradient(192, 192, 5, 192, 192, 185);
-      wash.addColorStop(0, "#12244a");
-      wash.addColorStop(1, "#0d1836");
-      c.fillStyle = wash;
-      c.fillRect(0, 0, 384, 384);
-      for (let y = 0; y <= 384; y += 48)
-        for (let x = 0; x <= 384; x += 48) {
-          if ((x + y) % 96) continue;
-          c.beginPath();
-          c.moveTo(x - 48, y);
-          c.lineTo(x, y - 48);
-          c.lineTo(x + 48, y);
-          c.lineWidth = 0.8;
-          c.strokeStyle = "#526fa938";
-          c.stroke();
-          circle(c, x, y, 1.25, "#334c7c");
-        }
-      for (let i = 0; i < 75; i++)
-        circle(
-          c,
-          (i * 233.2) % 384,
-          (i * i * 74.6) % 384,
-          0.38 + (i % 3) * 0.12,
-          "#99beff55",
-        );
+    // Classic slither.io deep charcoal hexagonal honeycomb grid.
+    const hw = 48;
+    const hh = Math.round(hw * Math.sqrt(3));
+    const gridCanvas = document.createElement("canvas");
+    gridCanvas.width = hw * 3;
+    gridCanvas.height = hh;
+    const gc = gridCanvas.getContext("2d")!;
+    gc.fillStyle = "#0d1217";
+    gc.fillRect(0, 0, gridCanvas.width, gridCanvas.height);
+    const drawHex = (cx: number, cy: number, rad: number) => {
+      gc.beginPath();
       for (let i = 0; i < 6; i++) {
-        const x = 19 + i * 63,
-          y = 17 + ((i * i * 85) % 336);
-        c.fillStyle = "#abcfff55";
-        c.fillRect(x - 2.5, y - 0.5, 5, 1);
-        c.fillRect(x - 0.5, y - 2.5, 1, 5);
+        const a = (Math.PI / 3) * i;
+        const px = cx + rad * Math.cos(a);
+        const py = cy + rad * Math.sin(a);
+        if (i === 0) gc.moveTo(px, py);
+        else gc.lineTo(px, py);
       }
-    });
-    this.grid = this.ctx.createPattern(grid, "repeat")!;
+      gc.closePath();
+      const hg = gc.createLinearGradient(cx, cy - rad, cx, cy + rad);
+      hg.addColorStop(0, "#1c232d");
+      hg.addColorStop(0.5, "#151b22");
+      hg.addColorStop(1, "#11161d");
+      gc.fillStyle = hg;
+      gc.fill();
+      gc.lineWidth = 2.4;
+      gc.strokeStyle = "#090d12";
+      gc.stroke();
+    };
+    const r = hw - 3;
+    const centers = [
+      [0, 0],
+      [0, hh],
+      [hw * 1.5, hh / 2],
+      [hw * 3, 0],
+      [hw * 3, hh],
+      [hw * 1.5, -hh / 2],
+      [hw * 1.5, hh * 1.5],
+    ];
+    for (const [cx, cy] of centers) drawHex(cx, cy, r);
+    this.grid = this.ctx.createPattern(gridCanvas, "repeat")!;
     for (const color of G.FOOD_COLORS) this.sprites.set(color, sprite(color));
   }
   reset(now: number) {
