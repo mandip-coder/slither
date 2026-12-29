@@ -266,6 +266,21 @@ export default function EntryScreen({
             </>
           )}
         </div>
+        <div className="app-downloads">
+          <a
+            href="/coil-rush.apk"
+            download="coil-rush.apk"
+            className="app-btn android"
+          >
+            <Icon name="android" />
+            <span>Download APK</span>
+            <Icon name="download" />
+          </a>
+          <span className="app-btn ios" aria-disabled="true">
+            <Icon name="apple" />
+            <span>iOS · Coming soon</span>
+          </span>
+        </div>
       </div>
       <footer>
         <div className="desktop">
