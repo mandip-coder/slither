@@ -17,14 +17,21 @@ const handle = app.getRequestHandler();
 const attempts = new Map();
 // Origins allowed besides the site itself. The Android app (Capacitor) loads
 // its bundled page from https://localhost, or http://localhost in a LAN test
-// build (see capacitor.config.ts). Override with a comma-separated
-// APP_ORIGINS, or set it to an empty string to accept no app.
-const appOrigins = (
-  process.env.APP_ORIGINS ?? "https://localhost,http://localhost"
-)
-  .split(",")
-  .map((v) => v.trim())
-  .filter(Boolean);
+// build (see capacitor.config.ts). Set APP_ORIGINS to an empty string to
+// accept no app, or to a comma-separated list to allow additional origins.
+const defaultAppOrigins = ["https://localhost", "http://localhost"];
+const appOrigins =
+  process.env.APP_ORIGINS === ""
+    ? []
+    : Array.from(
+        new Set([
+          ...defaultAppOrigins,
+          ...(process.env.APP_ORIGINS ?? "")
+            .split(",")
+            .map((v) => v.trim())
+            .filter(Boolean),
+        ]),
+      );
 function clientIp(req) {
   if (process.env.TRUST_PROXY === "1") {
     const forwarded = req.headers["x-forwarded-for"];
